@@ -17,8 +17,16 @@ import urllib.parse
 import urllib.request
 
 # ================= 配置区 =================
+import os
 CODE = 'sh600571'
-SENDKEY = '填你的SendKey'      # https://sct.ftqq.com 获取
+# SendKey 从环境变量 SCTKEY 或本目录 sct_key.txt 文件读取（该文件已 gitignore，不会上传）
+SENDKEY = os.environ.get('SCTKEY', '')
+if not SENDKEY:
+    _key_file = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'sct_key.txt')
+    try:
+        SENDKEY = open(_key_file, encoding='utf-8').read().strip()
+    except FileNotFoundError:
+        pass
 INTERVAL = 5                    # 轮询间隔（秒）
 
 RULES = {
