@@ -6,10 +6,10 @@
   <meta name="theme-color" content="#0d1117">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="apple-mobile-web-app-title" content="信雅达">
+  <meta name="apple-mobile-web-app-title" content="自选股">
   <link rel="apple-touch-icon" href="icon.png">
   <link rel="manifest" href="manifest.json">
-  <title>信雅达 600571</title>
+  <title>自选股</title>
   <style>
     :root {
       --bg: #0d1117; --card: #161b22; --border: #21262d;
@@ -23,19 +23,41 @@
       background:var(--bg); color:var(--text); min-height:100vh;
       padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
     }
-    .wrap { max-width:520px; margin:0 auto; padding:16px 14px 30px; }
-    .head { display:flex; align-items:baseline; gap:10px; margin:6px 0 2px; }
-    .name { font-size:22px; font-weight:700; }
-    .code { color:var(--dim); font-size:14px; }
-    .time { margin-left:auto; color:var(--dim); font-size:12px; font-variant-numeric:tabular-nums; }
-    .gear { border:1px solid var(--border); background:var(--card); color:var(--text); font-size:13px;
-            border-radius:8px; padding:5px 10px; margin-left:8px; }
+    .wrap { max-width:520px; margin:0 auto; padding:14px 12px 30px; }
+    [hidden] { display:none !important; }
+    .head { display:flex; align-items:center; gap:8px; margin:6px 0 12px; }
+    .title { font-size:22px; font-weight:700; }
+    .title small { font-size:13px; color:var(--dim); font-weight:400; margin-left:6px; }
+    .hbtns { margin-left:auto; display:flex; gap:6px; }
+    .hbtn { border:1px solid var(--border); background:var(--card); color:var(--text); font-size:13px;
+            border-radius:8px; padding:5px 10px; }
+    .up { color:var(--up); } .down { color:var(--down); } .flat { color:var(--dim); }
+    /* 列表视图 */
+    .cols { display:grid; grid-template-columns:1fr 76px 70px 64px 26px; gap:4px;
+            color:var(--dim); font-size:12px; padding:0 12px 6px; }
+    .cols span:nth-child(n+2) { text-align:right; }
+    .s-row { display:grid; grid-template-columns:1fr 76px 70px 64px 26px; gap:4px; align-items:center;
+             background:var(--card); border:1px solid var(--border); border-radius:12px;
+             padding:12px; margin-bottom:8px; cursor:pointer; }
+    .s-name { font-size:16px; font-weight:600; }
+    .s-code { font-size:11px; color:var(--dim); margin-top:2px; }
+    .s-price, .s-pct, .s-spd { text-align:right; font-variant-numeric:tabular-nums; }
+    .s-price { font-size:17px; font-weight:700; }
+    .s-pct { font-size:14px; font-weight:600; }
+    .s-spd { font-size:13px; }
+    .s-del { background:none; border:none; color:var(--dim); font-size:14px; text-align:right; }
+    .empty-tip { text-align:center; color:var(--dim); font-size:14px; padding:40px 0; }
+    /* 详情视图 */
+    .back { border:1px solid var(--border); background:var(--card); color:var(--text);
+            border-radius:8px; padding:5px 12px; font-size:14px; }
+    .d-name { font-size:20px; font-weight:700; }
+    .d-code { color:var(--dim); font-size:13px; }
+    .d-time { margin-left:auto; color:var(--dim); font-size:12px; font-variant-numeric:tabular-nums; }
     .price-now { display:flex; align-items:flex-end; gap:12px; margin:14px 0 4px; }
     .big { font-size:52px; font-weight:700; line-height:1; font-variant-numeric:tabular-nums; }
     .chg { padding-bottom:4px; font-variant-numeric:tabular-nums; }
     .chg .v { font-size:18px; font-weight:600; display:block; }
     .chg .p { font-size:14px; opacity:.85; }
-    .up { color:var(--up); } .down { color:var(--down); } .flat { color:var(--dim); }
     .grid { display:grid; grid-template-columns:repeat(3,1fr); gap:1px; background:var(--border);
             border:1px solid var(--border); border-radius:12px; overflow:hidden; margin-top:16px; }
     .cell { background:var(--card); padding:10px 12px; }
@@ -59,7 +81,7 @@
               padding:calc(10px + env(safe-area-inset-top)) 16px 10px; font-weight:600; font-size:14px;
               transform:translateY(-110%); transition:transform .3s ease; box-shadow:0 4px 12px rgba(0,0,0,.4); }
     #banner.show { transform:translateY(0); }
-    /* 设置面板 */
+    /* 弹窗通用 */
     .panel { position:fixed; inset:0; z-index:60; background:rgba(0,0,0,.6); display:flex; align-items:flex-end; }
     .panel.hidden { display:none; }
     .panel-card { background:var(--card); width:100%; max-width:520px; margin:0 auto; border-radius:16px 16px 0 0;
@@ -69,9 +91,10 @@
     .panel-card h4 { font-size:13px; color:var(--dim); margin:16px 0 8px; }
     .row { display:flex; align-items:center; gap:8px; margin-bottom:8px; flex-wrap:wrap; font-size:14px; }
     .row label { display:flex; align-items:center; gap:4px; }
-    input[type=number], select { background:var(--bg); border:1px solid var(--border); color:var(--text);
+    input[type=text], input[type=number], select { background:var(--bg); border:1px solid var(--border); color:var(--text);
                                  border-radius:8px; padding:7px 10px; font-size:14px; }
     input[type=number] { width:90px; }
+    input[type=text] { flex:1; min-width:120px; }
     .btn { border:none; border-radius:8px; padding:8px 16px; font-size:14px; font-weight:600; }
     .btn.primary { background:var(--blue); color:#fff; }
     .btn.plain { background:var(--border); color:var(--text); }
@@ -89,45 +112,72 @@
 <body>
   <div id="banner"></div>
   <div class="wrap">
-    <div class="head">
-      <span class="name" id="s-name">信雅达</span>
-      <span class="code">SH600571</span>
-      <span class="time" id="s-time">--:--:--</span>
-      <button class="gear" id="open-panel">🔔 提醒</button>
-    </div>
 
-    <div class="price-now">
-      <div class="big flat" id="p-now">--.--</div>
-      <div class="chg flat">
-        <span class="v" id="p-chg">--</span>
-        <span class="p" id="p-pct">--%</span>
+    <!-- ============ 列表视图 ============ -->
+    <div id="view-list">
+      <div class="head">
+        <span class="title">自选股<small id="list-count"></small></span>
+        <div class="hbtns">
+          <button class="hbtn" id="open-add">＋ 添加</button>
+          <button class="hbtn" id="open-panel">🔔 提醒</button>
+        </div>
+      </div>
+      <div class="cols"><span>名称</span><span>最新价</span><span>涨幅</span><span>涨速</span><span></span></div>
+      <div id="stock-list"></div>
+      <div class="status">
+        <span class="pulse" id="pulse"></span>
+        <span id="st-text">加载中…</span>
+        <span class="next" id="st-next"></span>
       </div>
     </div>
 
-    <div class="grid">
-      <div class="cell"><div class="k">今开</div><div class="v" id="p-open">--</div></div>
-      <div class="cell"><div class="k">昨收</div><div class="v" id="p-prev">--</div></div>
-      <div class="cell"><div class="k">最高</div><div class="v" id="p-high">--</div></div>
-      <div class="cell"><div class="k">最低</div><div class="v" id="p-low">--</div></div>
-      <div class="cell"><div class="k">成交额(万)</div><div class="v" id="p-amount">--</div></div>
-      <div class="cell"><div class="k">换手率</div><div class="v" id="p-turnover">--</div></div>
+    <!-- ============ 详情视图 ============ -->
+    <div id="view-detail" hidden>
+      <div class="head">
+        <button class="back" id="btn-back">‹ 返回</button>
+        <span class="d-name" id="s-name">--</span>
+        <span class="d-code" id="s-code">--</span>
+        <span class="d-time" id="s-time">--:--:--</span>
+      </div>
+      <div class="price-now">
+        <div class="big flat" id="p-now">--.--</div>
+        <div class="chg flat">
+          <span class="v" id="p-chg">--</span>
+          <span class="p" id="p-pct">--%</span>
+        </div>
+      </div>
+      <div class="grid">
+        <div class="cell"><div class="k">今开</div><div class="v" id="p-open">--</div></div>
+        <div class="cell"><div class="k">昨收</div><div class="v" id="p-prev">--</div></div>
+        <div class="cell"><div class="k">最高</div><div class="v" id="p-high">--</div></div>
+        <div class="cell"><div class="k">最低</div><div class="v" id="p-low">--</div></div>
+        <div class="cell"><div class="k">成交额(万)</div><div class="v" id="p-amount">--</div></div>
+        <div class="cell"><div class="k">换手率</div><div class="v" id="p-turnover">--</div></div>
+      </div>
+      <h2><span class="dot"></span>移动平均线（含今日实时价）</h2>
+      <div id="ma-list"></div>
     </div>
+  </div>
 
-    <h2><span class="dot"></span>移动平均线（含今日实时价）</h2>
-    <div id="ma-list"></div>
-
-    <div class="status">
-      <span class="pulse" id="pulse"></span>
-      <span id="st-text">每 1 秒自动刷新 · 数据来自腾讯行情</span>
-      <span class="next" id="st-next"></span>
+  <!-- 添加股票弹窗 -->
+  <div class="panel hidden" id="panel-add">
+    <div class="panel-card">
+      <h3>＋ 添加股票</h3>
+      <div class="row">
+        <input type="text" id="add-code" placeholder="输入代码，如 600571 / 000001 / 300750">
+        <button class="btn primary" id="btn-add">添加</button>
+      </div>
+      <p class="tip">支持 A 股代码：6 开头自动识别为沪市(sh)，0/3 开头为深市(sz)，4/8 开头为北交所(bj)。</p>
+      <div class="panel-actions">
+        <button class="btn plain" id="btn-add-close">关闭</button>
+      </div>
     </div>
   </div>
 
   <!-- 提醒设置面板 -->
   <div class="panel hidden" id="panel">
     <div class="panel-card">
-      <h3>🔔 通知提醒设置</h3>
-
+      <h3>🔔 通知提醒设置（对全部自选股生效）</h3>
       <div class="row">
         <label><input type="checkbox" id="cfg-enabled"> 启用提醒</label>
       </div>
@@ -135,7 +185,6 @@
         <span class="perm-state">通知权限：<b id="perm-state">未知</b></span>
         <button class="btn plain" id="req-perm" style="margin-left:auto">申请通知权限</button>
       </div>
-
       <h4>均线穿越提醒（可多选）</h4>
       <div class="ma-checks">
         <label><input type="checkbox" class="cfg-ma" value="5">MA5</label>
@@ -152,15 +201,13 @@
           <option value="down">仅下穿</option>
         </select>
       </div>
-
       <h4>涨跌幅提醒</h4>
       <div class="row">
         <span style="color:var(--dim);font-size:13px">盘中涨跌幅超过</span>
         <input type="number" id="cfg-pct" step="0.1" min="0" placeholder="0">
         <span style="color:var(--dim);font-size:13px">% 时提醒（0 = 关闭）</span>
       </div>
-
-      <h4>指定价位提醒</h4>
+      <h4>指定价位提醒（任意一只股票到达都触发）</h4>
       <div class="row">
         <span style="font-size:14px">当现价</span>
         <select id="target-dir">
@@ -171,24 +218,22 @@
         <button class="btn plain" id="add-target">添加</button>
       </div>
       <div id="target-list"></div>
-
       <div class="panel-actions">
         <button class="btn primary" id="cfg-save">保存设置</button>
         <button class="btn plain" id="cfg-close">关闭</button>
       </div>
-      <p class="tip">说明：每条规则触发一次后，需条件解除才会再次提醒（防止连续轰炸）。系统通知在 iPhone 上需已"添加到主屏幕"且 iOS 16.4+；App 关闭时收不到通知属正常，关闭期间请配合 Server 酱微信推送（见项目 monitor.py）。</p>
+      <p class="tip">说明：每条规则对每只股票触发一次后，需条件解除才会再次提醒。系统通知在 iPhone 上需已"添加到主屏幕"且 iOS 16.4+；关闭期间由 GitHub Actions + 微信推送兜底。</p>
     </div>
   </div>
 
   <script>
     // ================= 配置 =================
-    const CODE = 'sh600571';
-    const QUOTE_URL = 'https://qt.gtimg.cn/q=' + CODE;
-    const KLINE_URL = `https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=${CODE},day,,,40,qfq`;
     const MA_DAYS = [5, 10, 15, 20, 30];
     const REFRESH_MS = 1000;        // 交易时段刷新间隔
     const IDLE_MS = 60000;          // 非交易时段/省电间隔
     const KLINE_REFRESH_MS = 60000;
+    const SPEED_WINDOW = 180;       // 涨速计算窗口（秒），默认 3 分钟
+    const MAX_STOCKS = 20;
 
     // 是否处于 A 股交易时段（周一至周五 9:25-11:30 / 13:00-15:00）
     function isTradingTime() {
@@ -199,102 +244,188 @@
     }
 
     // ================= 状态 =================
-    let closes = [];
+    const WATCH_KEY = 'stock-watchlist';
+    const DEFAULT_WATCH = ['sh600571', 'sh600519', 'sz300750', 'sz002594']; // 信雅达/贵州茅台/宁德时代/比亚迪
+    let watchlist = (() => { try { return JSON.parse(localStorage.getItem(WATCH_KEY)) || DEFAULT_WATCH; } catch (e) { return DEFAULT_WATCH; } })();
+    let quotes = {};               // code -> 行情对象
+    let samples = {};              // code -> [{t, pct}] 涨速采样
+    let detailCode = null;         // 详情视图的股票
+    let detailCloses = [];         // 详情股票的日线收盘
     let klineLastDate = '';
-    let latest = null;
 
-    // ================= 提醒配置（localStorage） =================
+    // ================= 提醒配置 =================
     const CFG_KEY = 'stock-alert-cfg';
     let alertCfg = { enabled: false, ma: [], maDir: 'both', pct: 0, prices: [] };
     try { Object.assign(alertCfg, JSON.parse(localStorage.getItem(CFG_KEY) || '{}')); } catch (e) {}
-    let alertState = {};   // 规则状态机：条件成立期间只触发一次
+    let alertState = {};
+    let maCache = {};              // code -> {t, closes} 各股日线缓存
 
     // ================= 数据获取 =================
-    async function fetchQuote() {
-      const res = await fetch(`${QUOTE_URL}&_=${Date.now()}`);
-      const buf = await res.arrayBuffer();
-      const text = new TextDecoder('gbk').decode(buf);
-      const m = text.match(/="(.*)"/);
-      if (!m) throw new Error('parse error');
-      const f = m[1].split('~');
-      latest = {
-        name: f[1], price: +f[3], prev: +f[4], open: +f[5],
-        high: +f[33], low: +f[34],
-        chg: +f[31], pct: +f[32],
-        amount: +f[37], turnover: f[38],
-        time: f[30],
-      };
+    const QUOTE_BASE = 'https://qt.gtimg.cn/q=';
+    const klineUrl = code => `https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=${code},day,,,40,qfq`;
+
+    async function fetchQuotes() {
+      const res = await fetch(`${QUOTE_BASE}${watchlist.join(',')}&_=${Date.now()}`);
+      const text = new TextDecoder('gbk').decode(await res.arrayBuffer());
+      quotes = {};
+      for (const m of text.matchAll(/v_(\w+)="([^"]*)"/g)) {
+        const f = m[2].split('~');
+        if (f.length < 35 || !f[1]) continue;
+        quotes[m[1]] = {
+          name: f[1], price: +f[3], prev: +f[4], open: +f[5],
+          high: +f[33], low: +f[34],
+          chg: +f[31], pct: +f[32],
+          amount: +f[37], turnover: f[38], time: f[30],
+        };
+      }
+      // 涨速采样
+      const now = Date.now();
+      for (const c of watchlist) {
+        const q = quotes[c];
+        if (!q) continue;
+        const arr = samples[c] = (samples[c] || []).filter(s => now - s.t <= (SPEED_WINDOW + 60) * 1000);
+        arr.push({ t: now, pct: q.pct });
+      }
     }
 
-    async function fetchKline() {
-      const res = await fetch(KLINE_URL);
+    async function fetchKline(code) {
+      const res = await fetch(klineUrl(code));
       const json = await res.json();
-      const d = json.data[CODE];
+      const d = json.data[code];
       const rows = d.qfqday || d.day;
-      closes = rows.map(r => +r[2]);
-      klineLastDate = rows[rows.length - 1][0].replace(/-/g, '');
+      const closes = rows.map(r => +r[2]);
+      const lastDate = rows[rows.length - 1][0].replace(/-/g, '');
+      maCache[code] = { t: Date.now(), closes, lastDate };
+      return { closes, lastDate };
+    }
+
+    async function getCloses(code) {
+      const c = maCache[code];
+      if (c && Date.now() - c.t < KLINE_REFRESH_MS) return c.closes;
+      return (await fetchKline(code)).closes;
     }
 
     // ================= 计算 =================
-    function getClosesWithToday() {
-      if (!latest) return closes;
-      const today = latest.time.slice(0, 8);
+    function closesWithToday(code, closes) {
+      const q = quotes[code];
+      if (!q) return closes;
+      const today = q.time.slice(0, 8);
       const arr = closes.slice();
-      if (klineLastDate === today) arr[arr.length - 1] = latest.price;
-      else arr.push(latest.price);
+      const lastDate = (maCache[code] && maCache[code].lastDate) || klineLastDate;
+      if (lastDate === today) arr[arr.length - 1] = q.price;
+      else arr.push(q.price);
       return arr;
     }
 
     function ma(n, arr) {
-      if (arr.length < n) return null;
+      if (!arr || arr.length < n) return null;
       return arr.slice(-n).reduce((a, b) => a + b, 0) / n;
     }
 
-    // ================= 渲染 =================
+    function speedOf(code) {
+      const arr = samples[code];
+      const q = quotes[code];
+      if (!arr || !q) return null;
+      const now = Date.now();
+      let ref = null;
+      for (const s of arr) { if (now - s.t >= SPEED_WINDOW * 1000) ref = s; else break; }
+      if (!ref) return null;
+      return q.pct - ref.pct;
+    }
+
+    // ================= 渲染工具 =================
     const $ = id => document.getElementById(id);
     const cls = v => v > 0 ? 'up' : v < 0 ? 'down' : 'flat';
     const sign = v => (v > 0 ? '+' : '') + v.toFixed(2);
 
-    function renderQuote() {
-      if (!latest) return;
-      $('s-name').textContent = latest.name || '信雅达';
-      const t = latest.time;
-      $('s-time').textContent = t.length >= 14
-        ? `${t.slice(8, 10)}:${t.slice(10, 12)}:${t.slice(12, 14)}` : '--:--:--';
-      $('p-now').textContent = latest.price.toFixed(2);
-      $('p-now').className = 'big ' + cls(latest.chg);
-      $('p-chg').textContent = sign(latest.chg);
-      $('p-chg').className = 'v ' + cls(latest.chg);
-      $('p-pct').textContent = sign(latest.pct) + '%';
-      $('p-pct').className = 'p ' + cls(latest.chg);
-      $('p-open').textContent = latest.open.toFixed(2);
-      $('p-prev').textContent = latest.prev.toFixed(2);
-      $('p-high').textContent = latest.high.toFixed(2);
-      $('p-high').className = 'v ' + cls(latest.high - latest.prev);
-      $('p-low').textContent = latest.low.toFixed(2);
-      $('p-low').className = 'v ' + cls(latest.low - latest.prev);
-      $('p-amount').textContent = latest.amount.toFixed(0);
-      $('p-turnover').textContent = latest.turnover + '%';
+    // ================= 列表视图 =================
+    function renderList() {
+      $('list-count').textContent = `${watchlist.length} 只`;
+      const box = $('stock-list');
+      box.innerHTML = '';
+      const arr = watchlist.map(c => ({ c, q: quotes[c] })).filter(x => x.q);
+      arr.sort((a, b) => b.q.pct - a.q.pct);          // 按涨幅排序
+      if (!arr.length) {
+        box.innerHTML = '<div class="empty-tip">暂无数据，点右上角「＋ 添加」股票</div>';
+        return;
+      }
+      arr.forEach(({ c, q }) => {
+        const sp = speedOf(c);
+        const row = document.createElement('div');
+        row.className = 's-row';
+        row.innerHTML = `
+          <div><div class="s-name">${q.name}</div><div class="s-code">${c.toUpperCase()}</div></div>
+          <div class="s-price ${cls(q.chg)}">${q.price.toFixed(2)}</div>
+          <div class="s-pct ${cls(q.chg)}">${sign(q.pct)}%</div>
+          <div class="s-spd ${cls(sp || 0)}">${sp === null ? '--' : sign(sp) + '%'}</div>`;
+        const del = document.createElement('button');
+        del.className = 's-del';
+        del.textContent = '✕';
+        del.addEventListener('click', ev => { ev.stopPropagation(); removeStock(c); });
+        row.appendChild(del);
+        row.addEventListener('click', () => openDetail(c));
+        box.appendChild(row);
+      });
     }
 
-    function renderMA() {
-      const arr = getClosesWithToday();
+    // ================= 详情视图 =================
+    async function openDetail(code) {
+      detailCode = code;
+      $('view-list').hidden = true;
+      $('view-detail').hidden = false;
+      try {
+        const r = await fetchKline(code);
+        detailCloses = r.closes;
+        klineLastDate = r.lastDate;
+      } catch (e) {}
+      renderDetail();
+    }
+
+    function closeDetail() {
+      detailCode = null;
+      $('view-detail').hidden = true;
+      $('view-list').hidden = false;
+      renderList();
+    }
+
+    function renderDetail() {
+      const q = quotes[detailCode];
+      if (!q) return;
+      $('s-name').textContent = q.name;
+      $('s-code').textContent = detailCode.toUpperCase();
+      const t = q.time;
+      $('s-time').textContent = t.length >= 14 ? `${t.slice(8, 10)}:${t.slice(10, 12)}:${t.slice(12, 14)}` : '--:--:--';
+      $('p-now').textContent = q.price.toFixed(2);
+      $('p-now').className = 'big ' + cls(q.chg);
+      $('p-chg').textContent = sign(q.chg);
+      $('p-chg').className = 'v ' + cls(q.chg);
+      $('p-pct').textContent = sign(q.pct) + '%';
+      $('p-pct').className = 'p ' + cls(q.chg);
+      $('p-open').textContent = q.open.toFixed(2);
+      $('p-prev').textContent = q.prev.toFixed(2);
+      $('p-high').textContent = q.high.toFixed(2);
+      $('p-high').className = 'v ' + cls(q.high - q.prev);
+      $('p-low').textContent = q.low.toFixed(2);
+      $('p-low').className = 'v ' + cls(q.low - q.prev);
+      $('p-amount').textContent = q.amount.toFixed(0);
+      $('p-turnover').textContent = q.turnover + '%';
+
+      const arr = closesWithToday(detailCode, detailCloses);
       const box = $('ma-list');
       box.innerHTML = '';
       MA_DAYS.forEach(n => {
         const v = ma(n, arr);
         const row = document.createElement('div');
         row.className = 'ma-row';
-        if (v === null || !latest) {
+        if (v === null) {
           row.innerHTML = `<span class="ma-name">MA${n}</span><span class="ma-val">--</span>`;
         } else {
-          const diff = latest.price - v;
-          const diffPct = diff / v * 100;
+          const diff = q.price - v;
           row.innerHTML = `
             <span class="ma-name">MA${n}</span>
             <span class="ma-val">${v.toFixed(2)}</span>
             <span class="ma-diff">
-              <span class="d ${cls(diff)}">${sign(diff)} / ${sign(diffPct)}%</span>
+              <span class="d ${cls(diff)}">${sign(diff)} / ${sign(diff / v * 100)}%</span>
               <span class="t">现价${diff >= 0 ? '高于' : '低于'}均线</span>
             </span>`;
         }
@@ -302,19 +433,49 @@
       });
     }
 
-    function setStatus(ok, msg) {
-      $('pulse').className = 'pulse' + (ok ? '' : ' err');
-      $('st-text').textContent = msg;
+    // ================= 自选股管理 =================
+    function normalizeCode(input) {
+      let s = input.trim().toLowerCase().replace(/\s/g, '');
+      if (!s) return null;
+      if (/^(sh|sz|bj)\d{6}$/.test(s)) return s;
+      if (/^\d{6}$/.test(s)) {
+        if (s[0] === '6') return 'sh' + s;
+        if (s[0] === '4' || s[0] === '8') return 'bj' + s;
+        return 'sz' + s;
+      }
+      return null;
+    }
+
+    function saveWatch() { localStorage.setItem(WATCH_KEY, JSON.stringify(watchlist)); }
+
+    function addStock(input) {
+      const code = normalizeCode(input);
+      if (!code) { banner('代码格式不正确，请输入 6 位数字代码'); return; }
+      if (watchlist.includes(code)) { banner('这只股票已在列表中'); return; }
+      if (watchlist.length >= MAX_STOCKS) { banner(`最多添加 ${MAX_STOCKS} 只`); return; }
+      watchlist.push(code);
+      saveWatch();
+      $('panel-add').classList.add('hidden');
+      $('add-code').value = '';
+      banner(code.toUpperCase() + ' 已加入自选');
+    }
+
+    function removeStock(code) {
+      watchlist = watchlist.filter(c => c !== code);
+      delete samples[code];
+      saveWatch();
+      renderList();
+      if (detailCode === code) closeDetail();
     }
 
     // ================= 通知 =================
     let bannerTimer = null;
     function banner(text) {
       const b = $('banner');
-      b.textContent = '🔔 ' + text;
+      b.textContent = text.startsWith('🔔') ? text : '🔔 ' + text;
       b.classList.add('show');
       clearTimeout(bannerTimer);
-      bannerTimer = setTimeout(() => b.classList.remove('show'), 6000);
+      bannerTimer = setTimeout(() => b.classList.remove('show'), 5000);
     }
 
     let audioCtx = null;
@@ -340,56 +501,66 @@
       }
     }
 
-    // ================= 提醒引擎（状态机：触发一次，条件解除后复位） =================
-    function checkAlerts() {
-      if (!alertCfg.enabled || !latest) return;
-      const p = latest.price;
-      const arr = getClosesWithToday();
+    // ================= 提醒引擎（对全部自选股生效） =================
+    async function checkAlerts() {
+      if (!alertCfg.enabled) return;
+      for (const code of watchlist) {
+        const q = quotes[code];
+        if (!q) continue;
+        const nm = q.name || code;
+        let closes;
+        try { closes = await getCloses(code); } catch (e) { continue; }
+        const arr = closesWithToday(code, closes);
+        const p = q.price;
 
-      // 1) 均线穿越
-      (alertCfg.ma || []).forEach(n => {
-        const v = ma(n, arr);
-        if (!v) return;
-        const condUp = alertCfg.maDir !== 'down' && p >= v;
-        const condDown = alertCfg.maDir !== 'up' && p <= v;
-        const cond = condUp || condDown;
-        const key = 'ma' + n;
-        if (cond && !alertState[key]) {
-          notify(condUp ? `📈 信雅达上穿 MA${n}` : `📉 信雅达下穿 MA${n}`,
-                 `现价 ${p.toFixed(2)}，MA${n} = ${v.toFixed(2)}，涨跌幅 ${sign(latest.pct)}%`);
+        // 均线穿越
+        for (const n of (alertCfg.ma || [])) {
+          const v = ma(n, arr);
+          if (!v) continue;
+          const condUp = alertCfg.maDir !== 'down' && p >= v;
+          const condDown = alertCfg.maDir !== 'up' && p <= v;
+          const cond = condUp || condDown;
+          const key = `${code}:ma${n}`;
+          if (cond && !alertState[key]) {
+            notify(condUp ? `📈 ${nm} 上穿 MA${n}` : `📉 ${nm} 下穿 MA${n}`,
+                   `现价 ${p.toFixed(2)}，MA${n} = ${v.toFixed(2)}，涨跌幅 ${sign(q.pct)}%`);
+          }
+          alertState[key] = cond;
         }
-        alertState[key] = cond;
-      });
 
-      // 2) 涨跌幅
-      if (alertCfg.pct > 0) {
-        const cond = Math.abs(latest.pct) >= alertCfg.pct;
-        if (cond && !alertState.pct) {
-          notify(`⚡ 信雅达涨跌幅 ${sign(latest.pct)}%`, `现价 ${p.toFixed(2)}，已达到 ±${alertCfg.pct}% 提醒线`);
+        // 涨跌幅
+        if (alertCfg.pct > 0) {
+          const cond = Math.abs(q.pct) >= alertCfg.pct;
+          const key = `${code}:pct`;
+          if (cond && !alertState[key]) {
+            notify(`⚡ ${nm} 涨跌幅 ${sign(q.pct)}%`, `现价 ${p.toFixed(2)}，已达到 ±${alertCfg.pct}% 提醒线`);
+          }
+          alertState[key] = cond;
         }
-        alertState.pct = cond;
+
+        // 指定价位（任意股票到达都触发）
+        for (const t of (alertCfg.prices || [])) {
+          const cond = t.dir === 'above' ? p >= t.price : p <= t.price;
+          const key = `${code}:tgt${t.dir}${t.price}`;
+          if (cond && !alertState[key]) {
+            notify(t.dir === 'above' ? `🚀 ${nm} 涨至 ${t.price}` : `⏬ ${nm} 跌至 ${t.price}`,
+                   `现价 ${p.toFixed(2)}，涨跌幅 ${sign(q.pct)}%`);
+          }
+          alertState[key] = cond;
+        }
       }
-
-      // 3) 指定价位
-      (alertCfg.prices || []).forEach(t => {
-        const cond = t.dir === 'above' ? p >= t.price : p <= t.price;
-        const key = 'tgt' + t.dir + t.price;
-        if (cond && !alertState[key]) {
-          notify(t.dir === 'above' ? `🚀 信雅达涨至 ${t.price}` : `⏬ 信雅达跌至 ${t.price}`,
-                 `现价 ${p.toFixed(2)}，涨跌幅 ${sign(latest.pct)}%`);
-        }
-        alertState[key] = cond;
-      });
     }
 
-    // ================= 主循环（自适应调度：交易时段1s / 其他60s / 后台暂停） =================
+    // ================= 主循环（自适应调度） =================
     let timer = null, nextAt = 0;
 
     async function tick() {
       try {
-        if (!document.hidden) {                       // 页面在后台时不发请求，回前台立刻补一次
-          await fetchQuote();
-          renderQuote(); renderMA(); checkAlerts();
+        if (!document.hidden) {
+          await fetchQuotes();
+          renderList();
+          if (detailCode) renderDetail();
+          await checkAlerts();
           const mode = isTradingTime() ? '交易时段 · 每 1 秒刷新' : '省电模式 · 每 60 秒刷新';
           setStatus(true, `${mode} · 上次更新 ${new Date().toLocaleTimeString('zh-CN', { hour12: false })}`);
         }
@@ -402,14 +573,23 @@
     }
 
     async function klineTick() {
-      if (document.hidden) return;
-      try { await fetchKline(); renderMA(); } catch (e) {}
+      if (document.hidden || !detailCode) return;
+      try {
+        const r = await fetchKline(detailCode);
+        detailCloses = r.closes;
+        klineLastDate = r.lastDate;
+        renderDetail();
+      } catch (e) {}
     }
 
-    // 从后台切回前台：立即刷新一次
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden) { clearTimeout(timer); tick(); }
     });
+
+    function setStatus(ok, msg) {
+      $('pulse').className = 'pulse' + (ok ? '' : ' err');
+      $('st-text').textContent = msg;
+    }
 
     // ================= 设置面板 =================
     function refreshPermState() {
@@ -454,6 +634,8 @@
       banner('提醒设置已保存' + (alertCfg.enabled ? '' : '（未启用）'));
     }
 
+    // ================= 事件绑定 =================
+    $('btn-back').addEventListener('click', closeDetail);
     $('open-panel').addEventListener('click', () => { fillForm(); refreshPermState(); $('panel').classList.remove('hidden'); });
     $('cfg-close').addEventListener('click', () => $('panel').classList.add('hidden'));
     $('cfg-save').addEventListener('click', saveCfg);
@@ -470,11 +652,14 @@
       $('target-price').value = '';
       renderTargets();
     });
+    $('open-add').addEventListener('click', () => { $('panel-add').classList.remove('hidden'); $('add-code').focus(); });
+    $('btn-add-close').addEventListener('click', () => $('panel-add').classList.add('hidden'));
+    $('btn-add').addEventListener('click', () => addStock($('add-code').value));
+    $('add-code').addEventListener('keydown', e => { if (e.key === 'Enter') addStock($('add-code').value); });
 
     // ================= 启动 =================
     (async () => {
-      await klineTick();
-      await tick();                                  // tick 内部自调度
+      await tick();
       setInterval(klineTick, KLINE_REFRESH_MS);
       setInterval(() => {
         const left = Math.max(0, (nextAt - Date.now()) / 1000);

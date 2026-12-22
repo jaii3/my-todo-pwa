@@ -1,7 +1,7 @@
 {
-  "name": "信雅达行情",
-  "short_name": "信雅达",
-  "description": "信雅达(600571) 实时行情与均线分析，数据来自腾讯行情接口",
+  "name": "自选股行情",
+  "short_name": "自选股",
+  "description": "自选股实时行情列表：最新价/涨幅/涨速，点击进入均线分析，数据来自腾讯行情接口",
   "start_url": "./index.html",
   "display": "standalone",
   "background_color": "#0d1117",
