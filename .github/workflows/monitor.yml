@@ -1,0 +1,36 @@
+name: stock-monitor
+
+on:
+  schedule:
+    # 北京时间 = UTC+8
+    # 09:25-11:30 交易时段 -> UTC 01:25-03:30（用 1-3 点整段覆盖，多出的几次无妨）
+    - cron: '*/5 1-3 * * 1-5'
+    # 13:00-15:00 交易时段 -> UTC 05:00-07:00
+    - cron: '*/5 5-6 * * 1-5'
+  workflow_dispatch:   # 允许手动触发（配好 Secret 后先手动跑一次测试）
+
+permissions:
+  contents: write     # 允许把监控状态文件提交回仓库
+
+jobs:
+  monitor:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: 行情检查 + 触发微信推送
+        env:
+          SCTKEY: ${{ secrets.SCTKEY }}
+        run: python monitor.py --once
+
+      - name: 保存提醒状态（防止条件持续成立时重复推送）
+        run: |
+          git config user.name "stock-bot"
+          git config user.email "stock-bot@users.noreply.github.com"
+          git add monitor_state.json
+          git commit -m "chore: update monitor state [skip ci]" 2>/dev/null || echo "状态无变化"
+          git push
