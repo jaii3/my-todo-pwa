@@ -2,159 +2,243 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8">
-  <!-- viewport-fit=cover + safe-area 适配 iPhone 刘海屏 -->
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <meta name="theme-color" content="#f2f2f7">
-  <!-- 全屏运行配置：添加到主屏幕后无浏览器地址栏 -->
+  <meta name="theme-color" content="#0d1117">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <meta name="apple-mobile-web-app-title" content="待办">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="信雅达">
   <link rel="apple-touch-icon" href="icon.png">
   <link rel="manifest" href="manifest.json">
-  <title>我的待办</title>
+  <title>信雅达 600571</title>
   <style>
     :root {
-      --bg: #f2f2f7;
-      --card: #ffffff;
-      --text: #1c1c1e;
-      --text-dim: #8e8e93;
-      --blue: #007aff;
-      --red: #ff3b30;
-      --radius: 12px;
+      --bg: #0d1117; --card: #161b22; --border: #21262d;
+      --text: #e6edf3; --dim: #8b949e;
+      --up: #f92855; --down: #2ebd85; --blue: #58a6ff;
     }
-    * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
     body {
-      font-family: -apple-system, "PingFang SC", "Helvetica Neue", sans-serif;
-      background: var(--bg);
-      color: var(--text);
-      /* 安全区内边距，适配刘海屏底部横条 */
-      padding: calc(env(safe-area-inset-top)) calc(env(safe-area-inset-right))
-               calc(env(safe-area-inset-bottom)) calc(env(safe-area-inset-left));
-      min-height: 100vh;
+      font-family:-apple-system,"PingFang SC","Helvetica Neue",sans-serif;
+      background:var(--bg); color:var(--text); min-height:100vh;
+      padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
     }
-    .container { max-width: 520px; margin: 0 auto; padding: 20px 16px 40px; }
-    h1 { font-size: 28px; font-weight: 700; margin: 12px 0 4px; }
-    .subtitle { color: var(--text-dim); font-size: 14px; margin-bottom: 20px; }
-    /* 输入区 */
-    .input-row { display: flex; gap: 8px; margin-bottom: 16px; }
-    #todo-input {
-      flex: 1; border: none; outline: none; background: var(--card);
-      border-radius: var(--radius); padding: 14px 16px; font-size: 17px;
-      box-shadow: 0 1px 3px rgba(0,0,0,.06);
-    }
-    #add-btn {
-      border: none; background: var(--blue); color: #fff; font-size: 17px;
-      border-radius: var(--radius); padding: 0 20px; font-weight: 600;
-    }
-    #add-btn:active { opacity: .7; }
-    /* 列表 */
-    ul { list-style: none; background: var(--card); border-radius: var(--radius); overflow: hidden; box-shadow: 0 1px 3px rgba(0,0,0,.06); }
-    li {
-      display: flex; align-items: center; gap: 12px;
-      padding: 15px 16px; font-size: 17px;
-      border-bottom: 1px solid #e5e5ea;
-      user-select: none;
-    }
-    li:last-child { border-bottom: none; }
-    .checkbox {
-      width: 24px; height: 24px; border-radius: 50%;
-      border: 2px solid #c7c7cc; flex-shrink: 0;
-      display: flex; align-items: center; justify-content: center;
-      transition: all .15s;
-    }
-    li.done .checkbox { background: var(--blue); border-color: var(--blue); }
-    .checkbox svg { width: 13px; height: 13px; opacity: 0; }
-    li.done .checkbox svg { opacity: 1; }
-    li.done .text { text-decoration: line-through; color: var(--text-dim); }
-    .text { flex: 1; word-break: break-all; }
-    .del { color: var(--red); font-size: 15px; padding: 4px 8px; border: none; background: none; }
-    /* 空状态 / 统计 */
-    .empty { text-align: center; color: var(--text-dim); padding: 40px 0; font-size: 15px; }
-    .stats { text-align: center; color: var(--text-dim); font-size: 13px; margin-top: 20px; }
-    .install-tip {
-      margin-top: 28px; padding: 14px 16px; font-size: 13px; color: #6d6d72;
-      background: rgba(0,122,255,.08); border-radius: var(--radius); line-height: 1.6;
-    }
+    .wrap { max-width:520px; margin:0 auto; padding:16px 14px 30px; }
+    /* 头部 */
+    .head { display:flex; align-items:baseline; gap:10px; margin:6px 0 2px; }
+    .name { font-size:22px; font-weight:700; }
+    .code { color:var(--dim); font-size:14px; }
+    .time { margin-left:auto; color:var(--dim); font-size:12px; font-variant-numeric:tabular-nums; }
+    /* 现价区 */
+    .price-now { display:flex; align-items:flex-end; gap:12px; margin:14px 0 4px; }
+    .big { font-size:52px; font-weight:700; line-height:1; font-variant-numeric:tabular-nums; }
+    .chg { padding-bottom:4px; font-variant-numeric:tabular-nums; }
+    .chg .v { font-size:18px; font-weight:600; display:block; }
+    .chg .p { font-size:14px; opacity:.85; }
+    .up { color:var(--up); } .down { color:var(--down); } .flat { color:var(--dim); }
+    /* 行情摘要 */
+    .grid { display:grid; grid-template-columns:repeat(3,1fr); gap:1px; background:var(--border);
+            border:1px solid var(--border); border-radius:12px; overflow:hidden; margin-top:16px; }
+    .cell { background:var(--card); padding:10px 12px; }
+    .cell .k { color:var(--dim); font-size:12px; margin-bottom:3px; }
+    .cell .v { font-size:15px; font-weight:600; font-variant-numeric:tabular-nums; }
+    /* 均线区 */
+    h2 { font-size:15px; color:var(--dim); font-weight:600; margin:22px 0 8px; display:flex; align-items:center; gap:8px; }
+    h2 .dot { width:7px; height:7px; border-radius:50%; background:var(--blue); }
+    .ma-row { display:flex; align-items:center; gap:12px; background:var(--card);
+              border:1px solid var(--border); border-radius:12px; padding:12px 14px; margin-bottom:8px; }
+    .ma-name { font-size:14px; color:var(--dim); width:44px; flex-shrink:0; }
+    .ma-val { font-size:19px; font-weight:700; font-variant-numeric:tabular-nums; }
+    .ma-diff { margin-left:auto; text-align:right; font-variant-numeric:tabular-nums; }
+    .ma-diff .d { font-size:14px; font-weight:600; display:block; }
+    .ma-diff .t { font-size:11px; color:var(--dim); }
+    /* 底部状态条 */
+    .status { display:flex; align-items:center; gap:8px; margin-top:20px; color:var(--dim); font-size:12px; }
+    .pulse { width:8px; height:8px; border-radius:50%; background:var(--down); flex-shrink:0; }
+    .pulse.err { background:var(--up); }
+    .status .next { margin-left:auto; font-variant-numeric:tabular-nums; }
   </style>
 </head>
 <body>
-  <div class="container">
-    <h1>我的待办</h1>
-    <div class="subtitle" id="date-line"></div>
-
-    <div class="input-row">
-      <input id="todo-input" type="text" placeholder="要做点什么？" maxlength="100">
-      <button id="add-btn">添加</button>
+  <div class="wrap">
+    <div class="head">
+      <span class="name" id="s-name">信雅达</span>
+      <span class="code">SH600571</span>
+      <span class="time" id="s-time">--:--:--</span>
     </div>
 
-    <ul id="todo-list"></ul>
-    <div class="empty" id="empty" style="display:none">🎉 太棒了，没有待办事项</div>
-    <div class="stats" id="stats"></div>
+    <div class="price-now">
+      <div class="big flat" id="p-now">--.--</div>
+      <div class="chg flat">
+        <span class="v" id="p-chg">--</span>
+        <span class="p" id="p-pct">--%</span>
+      </div>
+    </div>
 
-    <div class="install-tip">
-      💡 想让这个页面像 App 一样全屏运行？<br>
-      用 Safari 打开本页 → 点底部「分享」按钮 → 下滑找到「添加到主屏幕」。
+    <div class="grid">
+      <div class="cell"><div class="k">今开</div><div class="v" id="p-open">--</div></div>
+      <div class="cell"><div class="k">昨收</div><div class="v" id="p-prev">--</div></div>
+      <div class="cell"><div class="k">最高</div><div class="v" id="p-high">--</div></div>
+      <div class="cell"><div class="k">最低</div><div class="v" id="p-low">--</div></div>
+      <div class="cell"><div class="k">成交额(万)</div><div class="v" id="p-amount">--</div></div>
+      <div class="cell"><div class="k">换手率</div><div class="v" id="p-turnover">--</div></div>
+    </div>
+
+    <h2><span class="dot"></span>移动平均线（含今日实时价）</h2>
+    <div id="ma-list"></div>
+
+    <div class="status">
+      <span class="pulse" id="pulse"></span>
+      <span id="st-text">每 1 秒自动刷新 · 数据来自腾讯行情</span>
+      <span class="next" id="st-next"></span>
     </div>
   </div>
 
   <script>
-    // ---------- 数据层：localStorage 持久化 ----------
-    const STORAGE_KEY = 'demo-pwa-todos';
-    let todos = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
+    // ================= 配置 =================
+    const CODE = 'sh600571';                    // 信雅达
+    const QUOTE_URL = 'https://qt.gtimg.cn/q=' + CODE;
+    const KLINE_URL = `https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=${CODE},day,,,40,qfq`;
+    const MA_DAYS = [5, 10, 15, 20, 30];
+    const REFRESH_MS = 1000;                    // 现价每 1 秒刷新
+    const KLINE_REFRESH_MS = 60000;             // 日线每分钟重算一次均线
 
-    function save() {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(todos));
+    // ================= 状态 =================
+    let closes = [];        // 历史收盘价
+    let latest = null;      // 最新行情
+    let countdown = REFRESH_MS / 1000;
+
+    // ================= 数据获取 =================
+    async function fetchQuote() {
+      const res = await fetch(`${QUOTE_URL}&_=${Date.now()}`);
+      const buf = await res.arrayBuffer();
+      const text = new TextDecoder('gbk').decode(buf);   // 腾讯接口是 GBK 编码
+      const m = text.match(/="(.*)"/);
+      if (!m) throw new Error('parse error');
+      const f = m[1].split('~');
+      latest = {
+        name: f[1], price: +f[3], prev: +f[4], open: +f[5],
+        high: +f[33], low: +f[34],
+        chg: +f[31], pct: +f[32],
+        amount: +f[37], turnover: f[38],
+        time: f[30],                       // 20261222111800
+      };
     }
 
-    // ---------- 渲染层 ----------
-    const listEl = document.getElementById('todo-list');
-    const emptyEl = document.getElementById('empty');
-    const statsEl = document.getElementById('stats');
+    async function fetchKline() {
+      const res = await fetch(KLINE_URL);
+      const json = await res.json();
+      const d = json.data[CODE];
+      const rows = d.qfqday || d.day;
+      closes = rows.map(r => +r[2]);        // 取收盘价
+      klineLastDate = rows[rows.length - 1][0].replace(/-/g, '');
+    }
 
-    function render() {
-      listEl.innerHTML = '';
-      todos.forEach((todo, i) => {
-        const li = document.createElement('li');
-        li.className = todo.done ? 'done' : '';
-        li.innerHTML = `
-          <span class="checkbox">
-            <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4L19 7"/></svg>
-          </span>
-          <span class="text"></span>
-          <button class="del">删除</button>`;
-        li.querySelector('.text').textContent = todo.text;
-        li.querySelector('.checkbox').addEventListener('click', () => toggle(i));
-        li.querySelector('.text').addEventListener('click', () => toggle(i));
-        li.querySelector('.del').addEventListener('click', () => remove(i));
-        listEl.appendChild(li);
+    // ================= 计算 =================
+    function getClosesWithToday() {
+      // 用今日实时价顶替/追加为最新收盘价，使均线随盘中实时变化
+      if (!latest) return closes;
+      const today = latest.time.slice(0, 8);
+      const arr = closes.slice();
+      const lastDate = klineLastDate;       // kline 最后一条的日期 yyyymmdd
+      if (lastDate === today) arr[arr.length - 1] = latest.price;
+      else arr.push(latest.price);
+      return arr;
+    }
+    let klineLastDate = '';
+
+    function ma(n, arr) {
+      if (arr.length < n) return null;
+      const seg = arr.slice(-n);
+      return seg.reduce((a, b) => a + b, 0) / n;
+    }
+
+    // ================= 渲染 =================
+    const $ = id => document.getElementById(id);
+    const cls = v => v > 0 ? 'up' : v < 0 ? 'down' : 'flat';
+    const sign = v => (v > 0 ? '+' : '') + v.toFixed(2);
+
+    function renderQuote() {
+      if (!latest) return;
+      $('s-name').textContent = latest.name || '信雅达';
+      const t = latest.time;
+      $('s-time').textContent = t.length >= 14
+        ? `${t.slice(8, 10)}:${t.slice(10, 12)}:${t.slice(12, 14)}` : '--:--:--';
+      $('p-now').textContent = latest.price.toFixed(2);
+      $('p-now').className = 'big ' + cls(latest.chg);
+      $('p-chg').textContent = sign(latest.chg);
+      $('p-chg').className = 'v ' + cls(latest.chg);
+      $('p-pct').textContent = sign(latest.pct) + '%';
+      $('p-pct').className = 'p ' + cls(latest.chg);
+      $('p-open').textContent = latest.open.toFixed(2);
+      $('p-prev').textContent = latest.prev.toFixed(2);
+      $('p-high').textContent = latest.high.toFixed(2);
+      $('p-high').className = 'v ' + cls(latest.high - latest.prev);
+      $('p-low').textContent = latest.low.toFixed(2);
+      $('p-low').className = 'v ' + cls(latest.low - latest.prev);
+      $('p-amount').textContent = latest.amount.toFixed(0);
+      $('p-turnover').textContent = latest.turnover + '%';
+    }
+
+    function renderMA() {
+      const arr = getClosesWithToday();
+      const box = $('ma-list');
+      box.innerHTML = '';
+      MA_DAYS.forEach(n => {
+        const v = ma(n, arr);
+        const row = document.createElement('div');
+        row.className = 'ma-row';
+        if (v === null || !latest) {
+          row.innerHTML = `<span class="ma-name">MA${n}</span><span class="ma-val">--</span>`;
+        } else {
+          const diff = latest.price - v;
+          const diffPct = diff / v * 100;
+          row.innerHTML = `
+            <span class="ma-name">MA${n}</span>
+            <span class="ma-val">${v.toFixed(2)}</span>
+            <span class="ma-diff">
+              <span class="d ${cls(diff)}">${sign(diff)} / ${sign(diffPct)}%</span>
+              <span class="t">现价${diff >= 0 ? '高于' : '低于'}均线</span>
+            </span>`;
+        }
+        box.appendChild(row);
       });
-      const remaining = todos.filter(t => !t.done).length;
-      emptyEl.style.display = todos.length ? 'none' : 'block';
-      statsEl.textContent = todos.length ? `共 ${todos.length} 项，还剩 ${remaining} 项未完成` : '';
     }
 
-    // ---------- 交互 ----------
-    function add() {
-      const input = document.getElementById('todo-input');
-      const text = input.value.trim();
-      if (!text) return;
-      todos.unshift({ text, done: false });
-      input.value = '';
-      save(); render();
+    function setStatus(ok, msg) {
+      $('pulse').className = 'pulse' + (ok ? '' : ' err');
+      $('st-text').textContent = msg;
     }
-    function toggle(i) { todos[i].done = !todos[i].done; save(); render(); }
-    function remove(i) { todos.splice(i, 1); save(); render(); }
 
-    document.getElementById('add-btn').addEventListener('click', add);
-    document.getElementById('todo-input').addEventListener('keydown', e => {
-      if (e.key === 'Enter') add();
-    });
+    // ================= 主循环 =================
+    async function tick() {
+      countdown = REFRESH_MS / 1000;
+      try {
+        await fetchQuote();
+        renderQuote(); renderMA();
+        setStatus(true, `每 1 秒自动刷新 · 上次更新 ${new Date().toLocaleTimeString('zh-CN', { hour12: false })}`);
+      } catch (e) {
+        setStatus(false, '行情连接中断，自动重试中…');
+      }
+    }
 
-    // 顶部的日期行
-    document.getElementById('date-line').textContent =
-      new Date().toLocaleDateString('zh-CN', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'long' });
+    async function klineTick() {
+      try {
+        await fetchKline();
+        renderMA();
+      } catch (e) { /* 下次再说 */ }
+    }
 
-    render();
+    // 启动
+    (async () => {
+      await klineTick();
+      await tick();
+      setInterval(tick, REFRESH_MS);                       // 现价 1 秒
+      setInterval(klineTick, KLINE_REFRESH_MS);            // 均线 1 分钟
+      setInterval(() => {                                   // 倒计时显示
+        countdown = Math.max(0, countdown - 0.1);
+        $('st-next').textContent = countdown.toFixed(1) + 's 后刷新';
+      }, 100);
+    })();
   </script>
 </body>
 </html>

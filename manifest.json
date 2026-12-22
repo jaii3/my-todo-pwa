@@ -1,11 +1,11 @@
 {
-  "name": "我的待办",
-  "short_name": "待办",
-  "description": "一个跑在 iPhone 上的纯前端待办清单 Demo",
+  "name": "信雅达行情",
+  "short_name": "信雅达",
+  "description": "信雅达(600571) 实时行情与均线分析，数据来自腾讯行情接口",
   "start_url": "./index.html",
   "display": "standalone",
-  "background_color": "#f2f2f7",
-  "theme_color": "#f2f2f7",
+  "background_color": "#0d1117",
+  "theme_color": "#0d1117",
   "icons": [
     {
       "src": "icon.png",
