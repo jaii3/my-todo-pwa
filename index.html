@@ -186,14 +186,22 @@
     const QUOTE_URL = 'https://qt.gtimg.cn/q=' + CODE;
     const KLINE_URL = `https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=${CODE},day,,,40,qfq`;
     const MA_DAYS = [5, 10, 15, 20, 30];
-    const REFRESH_MS = 1000;
+    const REFRESH_MS = 1000;        // 交易时段刷新间隔
+    const IDLE_MS = 60000;          // 非交易时段/省电间隔
     const KLINE_REFRESH_MS = 60000;
+
+    // 是否处于 A 股交易时段（周一至周五 9:25-11:30 / 13:00-15:00）
+    function isTradingTime() {
+      const n = new Date();
+      if (n.getDay() === 0 || n.getDay() === 6) return false;
+      const m = n.getHours() * 60 + n.getMinutes();
+      return (m >= 565 && m <= 690) || (m >= 780 && m <= 900);
+    }
 
     // ================= 状态 =================
     let closes = [];
     let klineLastDate = '';
     let latest = null;
-    let countdown = REFRESH_MS / 1000;
 
     // ================= 提醒配置（localStorage） =================
     const CFG_KEY = 'stock-alert-cfg';
@@ -374,21 +382,34 @@
       });
     }
 
-    // ================= 主循环 =================
+    // ================= 主循环（自适应调度：交易时段1s / 其他60s / 后台暂停） =================
+    let timer = null, nextAt = 0;
+
     async function tick() {
-      countdown = REFRESH_MS / 1000;
       try {
-        await fetchQuote();
-        renderQuote(); renderMA(); checkAlerts();
-        setStatus(true, `每 1 秒自动刷新 · 上次更新 ${new Date().toLocaleTimeString('zh-CN', { hour12: false })}`);
+        if (!document.hidden) {                       // 页面在后台时不发请求，回前台立刻补一次
+          await fetchQuote();
+          renderQuote(); renderMA(); checkAlerts();
+          const mode = isTradingTime() ? '交易时段 · 每 1 秒刷新' : '省电模式 · 每 60 秒刷新';
+          setStatus(true, `${mode} · 上次更新 ${new Date().toLocaleTimeString('zh-CN', { hour12: false })}`);
+        }
       } catch (e) {
         setStatus(false, '行情连接中断，自动重试中…');
       }
+      const delay = (!document.hidden && isTradingTime()) ? REFRESH_MS : IDLE_MS;
+      nextAt = Date.now() + delay;
+      timer = setTimeout(tick, delay);
     }
 
     async function klineTick() {
+      if (document.hidden) return;
       try { await fetchKline(); renderMA(); } catch (e) {}
     }
+
+    // 从后台切回前台：立即刷新一次
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) { clearTimeout(timer); tick(); }
+    });
 
     // ================= 设置面板 =================
     function refreshPermState() {
@@ -453,12 +474,11 @@
     // ================= 启动 =================
     (async () => {
       await klineTick();
-      await tick();
-      setInterval(tick, REFRESH_MS);
+      await tick();                                  // tick 内部自调度
       setInterval(klineTick, KLINE_REFRESH_MS);
       setInterval(() => {
-        countdown = Math.max(0, countdown - 0.1);
-        $('st-next').textContent = countdown.toFixed(1) + 's 后刷新';
+        const left = Math.max(0, (nextAt - Date.now()) / 1000);
+        $('st-next').textContent = left.toFixed(1) + 's 后刷新';
       }, 100);
     })();
   </script>
