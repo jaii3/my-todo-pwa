@@ -1,29 +1,31 @@
 # -*- coding: utf-8 -*-
 """
-monitor.py — 信雅达(600571) 行情监控 + Server 酱微信推送
+monitor.py — 自选股行情监控 + Server 酱微信推送（对 watch.json 里的每一只股票生效）
 
 两种运行方式：
   1. 本地常驻：python monitor.py（每 INTERVAL 秒轮询，Ctrl+C 停止）
   2. 单次检查：python monitor.py --once（GitHub Actions 用，跑一轮即退出）
 
-提醒状态持久化在 monitor_state.json（防止"条件持续成立时每轮重复推送"）。
-GitHub Actions 模式下工作流会把该文件提交回仓库，实现跨次运行的状态记忆。
+股票清单：本目录 watch.json（GitHub Actions 模式下改仓库里的 watch.json 即可增删）。
+提醒规则（RULES）对清单内所有股票统一生效；每只股票独立记忆提醒状态，
+持久化在 monitor_state.json，条件解除前不会重复推送。
 SendKey 从环境变量 SCTKEY 或本目录 sct_key.txt 读取。
 """
 import json
 import os
+import re
 import sys
 import time
 import urllib.parse
 import urllib.request
 
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+
 # ================= 配置区 =================
-CODE = 'sh600571'
 SENDKEY = os.environ.get('SCTKEY', '')
 if not SENDKEY:
-    _key_file = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'sct_key.txt')
     try:
-        SENDKEY = open(_key_file, encoding='utf-8').read().strip()
+        SENDKEY = open(os.path.join(BASE_DIR, 'sct_key.txt'), encoding='utf-8').read().strip()
     except FileNotFoundError:
         pass
 INTERVAL = 5                    # 本地常驻模式的轮询间隔（秒）
@@ -32,16 +34,28 @@ RULES = {
     'ma': [5, 10, 20],          # 关注哪些均线（5/10/15/20/30 任选）
     'ma_dir': 'both',           # both=双向穿越, up=仅上穿, down=仅下穿
     'pct': 3.0,                 # 涨跌幅触发线（%），0 表示关闭
-    'prices': [                 # 指定价位提醒
+    'prices': [                 # 指定价位提醒（任意一只股票到达都触发）
         # {'price': 12.50, 'dir': 'above'},   # 涨到 12.50 提醒
         # {'price': 10.80, 'dir': 'below'},   # 跌到 10.80 提醒
     ],
 }
 # =======================================
 
-QUOTE_URL = f'https://qt.gtimg.cn/q={CODE}'
-KLINE_URL = f'https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param={CODE},day,,,40,qfq'
-STATE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'monitor_state.json')
+QUOTE_BASE = 'https://qt.gtimg.cn/q='
+KLINE_URL = 'https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param={},day,,,40,qfq'
+WATCH_FILE = os.path.join(BASE_DIR, 'watch.json')
+STATE_FILE = os.path.join(BASE_DIR, 'monitor_state.json')
+
+
+def load_watch():
+    """股票清单：watch.json（如 ["sh600571", "sh600519"]），失败则退回信雅达"""
+    try:
+        data = json.load(open(WATCH_FILE, encoding='utf-8'))
+        if isinstance(data, list) and data:
+            return [c.strip().lower() for c in data if isinstance(c, str) and c.strip()]
+    except Exception:
+        pass
+    return ['sh600571']
 
 
 def http_get(url, encoding='utf-8'):
@@ -49,20 +63,25 @@ def http_get(url, encoding='utf-8'):
     return urllib.request.urlopen(req, timeout=10).read().decode(encoding, 'ignore')
 
 
-def get_quote():
-    text = http_get(f'{QUOTE_URL}?_={int(time.time())}', encoding='gbk')
-    f = text.split('="')[1].rstrip('";\r\n ').split('~')
-    return {
-        'price': float(f[3]), 'pct': float(f[32]), 'time': f[30],
-        'high': float(f[33]), 'low': float(f[34]),
-    }
+def get_quotes(codes):
+    """一次请求拉取多只股票实时行情"""
+    text = http_get(f'{QUOTE_BASE}{",".join(codes)}&_={int(time.time())}', encoding='gbk')
+    out = {}
+    for m in re.finditer(r'v_(\w+)="([^"]*)"', text):
+        f = m.group(2).split('~')
+        if len(f) < 35 or not f[1]:
+            continue
+        out[m.group(1)] = {
+            'name': f[1], 'price': float(f[3]), 'pct': float(f[32]), 'time': f[30],
+        }
+    return out
 
 
-def get_ma():
-    d = json.loads(http_get(KLINE_URL))['data'][CODE]
+def get_closes(code):
+    """返回 (收盘价列表, 最后交易日yyyymmdd)，收盘含今日实时价处理由调用方决定"""
+    d = json.loads(http_get(KLINE_URL.format(code)))['data'][code]
     rows = d.get('qfqday') or d['day']
-    closes = [float(r[2]) for r in rows]
-    return {n: sum(closes[-n:]) / n for n in RULES['ma'] if len(closes) >= n}
+    return [float(r[2]) for r in rows], rows[-1][0].replace('-', '')
 
 
 def load_state():
@@ -90,47 +109,76 @@ def push(title, desc):
         print(f'[推送失败] {e}')
 
 
-def check_once(state):
-    """执行一轮检查（state 原地更新），返回最新行情字符串供日志使用"""
-    q = get_quote()
-    ma_vals = get_ma()
+def check_stock(code, q, state):
+    """对单只股票执行全部规则（state 原地更新，键带 code 前缀）"""
+    nm = q['name']
     p = q['price']
+    closes, last_date = get_closes(code)
+    today = q['time'][:8]
+    if last_date == today:                       # 用今日实时价顶替当日收盘，和页面端一致
+        closes[-1] = p
+    else:
+        closes.append(p)
+
+    def ma(n):
+        return sum(closes[-n:]) / n if len(closes) >= n else None
 
     # 均线穿越
-    for n, v in ma_vals.items():
+    for n in (RULES['ma'] or []):
+        v = ma(n)
+        if v is None:
+            continue
         up = RULES['ma_dir'] != 'down' and p >= v
         down = RULES['ma_dir'] != 'up' and p <= v
         cond = up or down
-        key = f'ma{n}'
+        key = f'{code}:ma{n}'
         if cond and not state.get(key):
-            push(f'{"📈" if up else "📉"} 信雅达{"上穿" if up else "下穿"} MA{n}',
+            push(f'{"📈" if up else "📉"} {nm}{"上穿" if up else "下穿"} MA{n}',
                  f'现价 {p:.2f}，MA{n}={v:.2f}，涨跌幅 {q["pct"]:+.2f}%，时间 {q["time"]}')
         state[key] = cond
 
     # 涨跌幅
     if RULES['pct'] > 0:
         cond = abs(q['pct']) >= RULES['pct']
-        if cond and not state.get('pct'):
-            push(f'⚡ 信雅达涨跌幅 {q["pct"]:+.2f}%',
-                 f'现价 {p:.2f}，已达到 ±{RULES["pct"]}% 提醒线')
-        state['pct'] = cond
-
-    # 指定价位
-    for t in RULES['prices']:
-        cond = p >= t['price'] if t['dir'] == 'above' else p <= t['price']
-        key = f"tgt{t['dir']}{t['price']}"
+        key = f'{code}:pct'
         if cond and not state.get(key):
-            push(f'{"🚀 信雅达涨至" if t["dir"] == "above" else "⏬ 信雅达跌至"} {t["price"]}',
+            push(f'⚡ {nm} 涨跌幅 {q["pct"]:+.2f}%',
+                 f'现价 {p:.2f}，已达到 ±{RULES["pct"]}% 提醒线')
+        state[key] = cond
+
+    # 指定价位（每只股票独立判断）
+    for t in (RULES['prices'] or []):
+        cond = p >= t['price'] if t['dir'] == 'above' else p <= t['price']
+        key = f"{code}:tgt{t['dir']}{t['price']}"
+        if cond and not state.get(key):
+            push(f'{"🚀" if t["dir"] == "above" else "⏬"} {nm}{"涨至" if t["dir"] == "above" else "跌至"} {t["price"]}',
                  f'现价 {p:.2f}，涨跌幅 {q["pct"]:+.2f}%')
         state[key] = cond
 
-    return f'[{time.strftime("%H:%M:%S")}] 现价 {p:.2f} ({q["pct"]:+.2f}%)'
+
+def check_once(state):
+    """执行一轮检查，返回日志字符串"""
+    watch = load_watch()
+    quotes = get_quotes(watch)
+    lines = []
+    for code in watch:
+        q = quotes.get(code)
+        if not q:
+            lines.append(f'[{time.strftime("%H:%M:%S")}] {code} 行情获取失败')
+            continue
+        try:
+            check_stock(code, q, state)
+            lines.append(f'[{time.strftime("%H:%M:%S")}] {q["name"]} {q["price"]:.2f} ({q["pct"]:+.2f}%)')
+        except Exception as e:
+            lines.append(f'[{time.strftime("%H:%M:%S")}] {q["name"]} 检查出错: {e}')
+    return '\n'.join(lines)
 
 
 def main():
     once = '--once' in sys.argv
     state = load_state()
-    print(f'监控启动：{CODE} · {"单次检查模式" if once else f"每 {INTERVAL}s 轮询"}')
+    watch = load_watch()
+    print(f'监控启动：{len(watch)} 只自选股 {watch} · {"单次检查模式" if once else f"每 {INTERVAL}s 轮询"}')
     while True:
         try:
             print(check_once(state))
