@@ -33,12 +33,15 @@
             border-radius:8px; padding:5px 10px; }
     .up { color:var(--up); } .down { color:var(--down); } .flat { color:var(--dim); }
     /* 列表视图 */
-    .cols { display:grid; grid-template-columns:1fr 76px 70px 64px 26px; gap:4px;
+    .cols { display:grid; grid-template-columns:1fr 76px 68px 60px 24px; gap:4px;
             color:var(--dim); font-size:12px; padding:0 12px 6px; }
     .cols span:nth-child(n+2) { text-align:right; }
-    .s-row { display:grid; grid-template-columns:1fr 76px 70px 64px 26px; gap:4px; align-items:center;
-             background:var(--card); border:1px solid var(--border); border-radius:12px;
+    .s-row { background:var(--card); border:1px solid var(--border); border-radius:12px;
              padding:12px; margin-bottom:8px; cursor:pointer; }
+    .s-line1 { display:grid; grid-template-columns:1fr 76px 68px 60px 24px; gap:4px; align-items:center; }
+    .s-spark { margin-top:8px; height:34px; }
+    .spark { width:100%; height:34px; display:block; }
+    .spark-empty { color:var(--dim); font-size:12px; line-height:34px; text-align:center; }
     .s-name { font-size:16px; font-weight:600; }
     .s-code { font-size:11px; color:var(--dim); margin-top:2px; }
     .s-price, .s-pct, .s-spd { text-align:right; font-variant-numeric:tabular-nums; }
@@ -339,6 +342,42 @@
       return q.pct - ref.pct;
     }
 
+    // ================= 分时迷你走势图 =================
+    let minuteCache = {};          // code -> {t, prices:[...]}
+    const minuteUrl = code => `https://web.ifzq.gtimg.cn/appstock/app/minute/query?code=${code}`;
+
+    async function fetchMinute(code) {
+      const res = await fetch(minuteUrl(code));
+      const json = await res.json();
+      const rows = json.data[code].data.data;
+      minuteCache[code] = { t: Date.now(), prices: rows.map(r => +r[1]) };
+    }
+
+    function sparkHTML(code) {
+      const c = minuteCache[code];
+      const q = quotes[code];
+      if (!c || !c.prices.length || !q) return '<div class="spark-empty">加载中…</div>';
+      const ps = c.prices;
+      const W = 100, H = 30, PAD = 2;
+      let min = Math.min(q.prev, ...ps), max = Math.max(q.prev, ...ps);
+      if (max - min < 0.001) { max += 0.01; min -= 0.01; }
+      const step = (W - 2 * PAD) / ((ps.length - 1) || 1);
+      const pts = ps.map((p, i) =>
+        `${(PAD + i * step).toFixed(1)},${(H - PAD - (p - min) / (max - min) * (H - 2 * PAD)).toFixed(1)}`);
+      const yPrev = (H - PAD - (q.prev - min) / (max - min) * (H - 2 * PAD)).toFixed(1);
+      const color = q.price >= q.prev ? 'var(--up)' : 'var(--down)';
+      return `<svg class="spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
+        <line x1="0" y1="${yPrev}" x2="${W}" y2="${yPrev}" stroke="var(--dim)" stroke-width="0.4" stroke-dasharray="2,2" opacity="0.5"/>
+        <polyline points="${pts.join(' ')}" fill="none" stroke="${color}" stroke-width="1.2" stroke-linejoin="round" stroke-linecap="round"/>
+      </svg>`;
+    }
+
+    async function minuteTick() {
+      if (document.hidden) return;
+      await Promise.all(watchlist.map(c => fetchMinute(c).catch(() => {})));
+      if (!detailCode) renderList();
+    }
+
     // ================= 渲染工具 =================
     const $ = id => document.getElementById(id);
     const cls = v => v > 0 ? 'up' : v < 0 ? 'down' : 'flat';
@@ -360,15 +399,18 @@
         const row = document.createElement('div');
         row.className = 's-row';
         row.innerHTML = `
-          <div><div class="s-name">${q.name}</div><div class="s-code">${c.toUpperCase()}</div></div>
-          <div class="s-price ${cls(q.chg)}">${q.price.toFixed(2)}</div>
-          <div class="s-pct ${cls(q.chg)}">${sign(q.pct)}%</div>
-          <div class="s-spd ${cls(sp || 0)}">${sp === null ? '--' : sign(sp) + '%'}</div>`;
+          <div class="s-line1">
+            <div><div class="s-name">${q.name}</div><div class="s-code">${c.toUpperCase()}</div></div>
+            <div class="s-price ${cls(q.chg)}">${q.price.toFixed(2)}</div>
+            <div class="s-pct ${cls(q.chg)}">${sign(q.pct)}%</div>
+            <div class="s-spd ${cls(sp || 0)}">${sp === null ? '--' : sign(sp) + '%'}</div>
+          </div>
+          <div class="s-spark">${sparkHTML(c)}</div>`;
         const del = document.createElement('button');
         del.className = 's-del';
         del.textContent = '✕';
+        row.querySelector('.s-line1').appendChild(del);
         del.addEventListener('click', ev => { ev.stopPropagation(); removeStock(c); });
-        row.appendChild(del);
         row.addEventListener('click', () => openDetail(c));
         box.appendChild(row);
       });
@@ -469,6 +511,7 @@
     function removeStock(code) {
       watchlist = watchlist.filter(c => c !== code);
       delete samples[code];
+      delete minuteCache[code];
       saveWatch();
       renderList();
       if (detailCode === code) closeDetail();
@@ -710,8 +753,10 @@
 
     // ================= 启动 =================
     (async () => {
+      minuteTick();                                   // 预加载分时数据（不阻塞）
       await tick();
       setInterval(klineTick, KLINE_REFRESH_MS);
+      setInterval(minuteTick, KLINE_REFRESH_MS);      // 分时数据每分钟同步一次
       setInterval(() => {
         const left = Math.max(0, (nextAt - Date.now()) / 1000);
         $('st-next').textContent = left.toFixed(1) + 's 后刷新';
