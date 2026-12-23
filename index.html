@@ -159,6 +159,16 @@
         <div class="cell"><div class="k">成交额(万)</div><div class="v" id="p-amount">--</div></div>
         <div class="cell"><div class="k">换手率</div><div class="v" id="p-turnover">--</div></div>
       </div>
+      <h2><span class="dot"></span>两融数据 <span id="margin-date" style="font-weight:400"></span></h2>
+      <div class="grid">
+        <div class="cell"><div class="k">融资余额</div><div class="v" id="m-rzye">--</div></div>
+        <div class="cell"><div class="k">融资买入额</div><div class="v" id="m-rzmre">--</div></div>
+        <div class="cell"><div class="k">融资净买入</div><div class="v flat" id="m-rzjme">--</div></div>
+        <div class="cell"><div class="k">融券余额</div><div class="v" id="m-rqye">--</div></div>
+        <div class="cell"><div class="k">融券余量(股)</div><div class="v" id="m-rqyl">--</div></div>
+        <div class="cell"><div class="k">融资余额占流通市值</div><div class="v" id="m-rzyezb">--</div></div>
+      </div>
+
       <h2><span class="dot"></span>移动平均线（含今日实时价）</h2>
       <div id="ma-list"></div>
     </div>
@@ -385,6 +395,7 @@
         klineLastDate = r.lastDate;
       } catch (e) {}
       renderDetail();
+      renderMargin();
     }
 
     function closeDetail() {
@@ -621,6 +632,49 @@
       const delay = (!document.hidden && isTradingTime()) ? REFRESH_MS : IDLE_MS;
       nextAt = Date.now() + delay;
       timer = setTimeout(tick, delay);
+    }
+
+    // ================= 两融数据（东方财富，T-1 日更新） =================
+    let marginCache = {};          // code -> {t, row}
+
+    async function fetchMargin(code) {
+      const sc = code.replace(/^(sh|sz|bj)/, '');
+      const url = `https://datacenter-web.eastmoney.com/api/data/v1/get?reportName=RPTA_WEB_RZRQ_GGMX&columns=ALL&filter=(SCODE%3D%22${sc}%22)&pageNumber=1&pageSize=1&sortTypes=-1&sortColumns=DATE&source=WEB&client=WEB`;
+      const res = await fetch(url);
+      const json = await res.json();
+      if (!json.success || !json.result || !json.result.data || !json.result.data.length) throw new Error('no margin data');
+      return json.result.data[0];
+    }
+
+    function fmtYi(v) {
+      if (v === null || v === undefined || isNaN(v)) return '--';
+      const a = Math.abs(v);
+      if (a >= 1e8) return (v / 1e8).toFixed(2) + '亿';
+      if (a >= 1e4) return (v / 1e4).toFixed(2) + '万';
+      return v.toFixed(0);
+    }
+
+    async function renderMargin() {
+      const code = detailCode;
+      if (!code) return;
+      let c = marginCache[code];
+      if (!c || Date.now() - c.t > 3600e3) {
+        try {
+          c = { t: Date.now(), row: await fetchMargin(code) };
+          marginCache[code] = c;
+        } catch (e) { return; }
+      }
+      const r = c.row;
+      const dateStr = String(r.DATE).slice(0, 10);
+      $('margin-date').textContent = `(${dateStr} · T-1)`;
+      $('m-rzye').textContent = fmtYi(r.RZYE);
+      $('m-rzmre').textContent = fmtYi(r.RZMRE);
+      const jme = $('m-rzjme');
+      jme.textContent = (r.RZJME > 0 ? '+' : '') + fmtYi(r.RZJME);
+      jme.className = 'v ' + (r.RZJME > 0 ? 'up' : r.RZJME < 0 ? 'down' : 'flat');
+      $('m-rqye').textContent = fmtYi(r.RQYE);
+      $('m-rqyl').textContent = fmtYi(r.RQYL);
+      $('m-rzyezb').textContent = (r.RZYEZB !== null && r.RZYEZB !== undefined) ? r.RZYEZB.toFixed(2) + '%' : '--';
     }
 
     async function klineTick() {
