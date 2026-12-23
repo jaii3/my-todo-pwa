@@ -34,6 +34,7 @@ RULES = {
     'ma': [5, 10, 20],          # 关注哪些均线（5/10/15/20/30 任选）
     'ma_dir': 'both',           # both=双向穿越, up=仅上穿, down=仅下穿
     'pct': 3.0,                 # 涨跌幅触发线（%），0 表示关闭
+    'margin_drop': 5.0,         # 融资余额单日降幅提醒（%），0 表示关闭
     'prices': [                 # 指定价位提醒（任意一只股票到达都触发）
         # {'price': 12.50, 'dir': 'above'},   # 涨到 12.50 提醒
         # {'price': 10.80, 'dir': 'below'},   # 跌到 10.80 提醒
@@ -82,6 +83,23 @@ def get_closes(code):
     d = json.loads(http_get(KLINE_URL.format(code)))['data'][code]
     rows = d.get('qfqday') or d['day']
     return [float(r[2]) for r in rows], rows[-1][0].replace('-', '')
+
+
+def get_margin(code, n=2):
+    """东方财富融资融券个股明细，返回最近 n 个交易日（最新在前）"""
+    sc = re.sub(r'^(sh|sz|bj)', '', code)
+    filt = urllib.parse.quote(f'(SCODE="{sc}")')
+    url = ('https://datacenter-web.eastmoney.com/api/data/v1/get?'
+           'reportName=RPTA_WEB_RZRQ_GGMX&columns=ALL&filter={}'
+           '&pageNumber=1&pageSize={}&sortTypes=-1&sortColumns=DATE&source=WEB&client=WEB'
+           .format(filt, n))
+    try:
+        j = json.loads(http_get(url))
+        if not j.get('success') or not j.get('result'):
+            return []
+        return j['result']['data'] or []
+    except Exception:
+        return []
 
 
 def load_state():
@@ -154,6 +172,19 @@ def check_stock(code, q, state):
             push(f'{"🚀" if t["dir"] == "above" else "⏬"} {nm}{"涨至" if t["dir"] == "above" else "跌至"} {t["price"]}',
                  f'现价 {p:.2f}，涨跌幅 {q["pct"]:+.2f}%')
         state[key] = cond
+
+    # 融资余额单日降幅（两融踩踏预警，T-1 数据）
+    if RULES.get('margin_drop', 0) > 0:
+        rows = get_margin(code, 2)
+        if len(rows) >= 2 and rows[0].get('RZYE') and rows[1].get('RZYE'):
+            drop = (rows[1]['RZYE'] - rows[0]['RZYE']) / rows[1]['RZYE'] * 100
+            cond = drop >= RULES['margin_drop']
+            key = f'{code}:mdd'
+            if cond and not state.get(key):
+                push(f'📉 {nm} 融资余额单日下降 {drop:.2f}%',
+                     f'融资余额 {rows[1]["RZYE"] / 1e8:.2f}亿 -> {rows[0]["RZYE"] / 1e8:.2f}亿'
+                     f'（{str(rows[0]["DATE"])[:10]}），降幅超 {RULES["margin_drop"]}%，杠杆资金可能在撤退')
+            state[key] = cond
 
 
 def check_once(state):

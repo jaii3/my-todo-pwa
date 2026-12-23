@@ -33,18 +33,19 @@
             border-radius:8px; padding:5px 10px; }
     .up { color:var(--up); } .down { color:var(--down); } .flat { color:var(--dim); }
     /* 列表视图 */
-    .cols { display:grid; grid-template-columns:1fr 76px 70px 64px 26px; gap:4px;
+    .cols { display:grid; grid-template-columns:1fr 68px 58px 54px 62px 22px; gap:4px;
             color:var(--dim); font-size:12px; padding:0 12px 6px; }
     .cols span:nth-child(n+2) { text-align:right; }
-    .s-row { display:grid; grid-template-columns:1fr 76px 70px 64px 26px; gap:4px; align-items:center;
+    .s-row { display:grid; grid-template-columns:1fr 68px 58px 54px 62px 22px; gap:4px; align-items:center;
              background:var(--card); border:1px solid var(--border); border-radius:12px;
-             padding:12px; margin-bottom:8px; cursor:pointer; }
-    .s-name { font-size:16px; font-weight:600; }
-    .s-code { font-size:11px; color:var(--dim); margin-top:2px; }
-    .s-price, .s-pct, .s-spd { text-align:right; font-variant-numeric:tabular-nums; }
-    .s-price { font-size:17px; font-weight:700; }
-    .s-pct { font-size:14px; font-weight:600; }
-    .s-spd { font-size:13px; }
+             padding:10px 12px; margin-bottom:8px; cursor:pointer; }
+    .s-name { font-size:15px; font-weight:600; }
+    .s-code { font-size:10px; color:var(--dim); margin-top:2px; }
+    .s-price, .s-pct, .s-spd, .s-net { text-align:right; font-variant-numeric:tabular-nums; }
+    .s-price { font-size:16px; font-weight:700; }
+    .s-pct { font-size:13px; font-weight:600; }
+    .s-spd { font-size:12px; }
+    .s-net { font-size:12px; font-weight:600; }
     .s-del { background:none; border:none; color:var(--dim); font-size:14px; text-align:right; }
     .empty-tip { text-align:center; color:var(--dim); font-size:14px; padding:40px 0; }
     /* 详情视图 */
@@ -127,7 +128,7 @@
           <button class="hbtn" id="open-panel">🔔 提醒</button>
         </div>
       </div>
-      <div class="cols"><span>名称</span><span>最新价</span><span>涨幅</span><span>涨速</span><span></span></div>
+      <div class="cols"><span>名称</span><span>最新价</span><span>涨幅</span><span>涨速</span><span>净买</span><span></span></div>
       <div id="stock-list"></div>
       <div class="status">
         <span class="pulse" id="pulse"></span>
@@ -367,13 +368,15 @@
       }
       arr.forEach(({ c, q }) => {
         const sp = speedOf(c);
+        const mr = (marginCache[c] || {}).row;
         const row = document.createElement('div');
         row.className = 's-row';
         row.innerHTML = `
           <div><div class="s-name">${q.name}</div><div class="s-code">${c.toUpperCase()}</div></div>
           <div class="s-price ${cls(q.chg)}">${q.price.toFixed(2)}</div>
           <div class="s-pct ${cls(q.chg)}">${sign(q.pct)}%</div>
-          <div class="s-spd ${cls(sp || 0)}">${sp === null ? '--' : sign(sp) + '%'}</div>`;
+          <div class="s-spd ${cls(sp || 0)}">${sp === null ? '--' : sign(sp) + '%'}</div>
+          <div class="s-net ${cls(mr ? mr.RZJME : 0)}">${mr ? (mr.RZJME > 0 ? '+' : '') + fmtYi(mr.RZJME) : '--'}</div>`;
         const del = document.createElement('button');
         del.className = 's-del';
         del.textContent = '✕';
@@ -677,6 +680,17 @@
       $('m-rzyezb').textContent = (r.RZYEZB !== null && r.RZYEZB !== undefined) ? r.RZYEZB.toFixed(2) + '%' : '--';
     }
 
+    // 两融数据每 30 分钟同步一次（交易所每日公布一次，T-1）
+    async function marginTick() {
+      if (document.hidden) return;
+      await Promise.all(watchlist.map(async c => {
+        const cached = marginCache[c];
+        if (cached && Date.now() - cached.t < 1800e3) return;
+        try { marginCache[c] = { t: Date.now(), row: await fetchMargin(c) }; } catch (e) {}
+      }));
+      if (detailCode) renderMargin(); else renderList();
+    }
+
     async function klineTick() {
       if (document.hidden || !detailCode) return;
       try {
@@ -764,8 +778,10 @@
 
     // ================= 启动 =================
     (async () => {
+      marginTick();                                   // 预加载两融数据（不阻塞）
       await tick();
       setInterval(klineTick, KLINE_REFRESH_MS);
+      setInterval(marginTick, 1800000);               // 两融数据 30 分钟同步
       setInterval(() => {
         const left = Math.max(0, (nextAt - Date.now()) / 1000);
         $('st-next').textContent = left.toFixed(1) + 's 后刷新';
