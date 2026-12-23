@@ -72,6 +72,12 @@
     .s-pct { font-size:13px; font-weight:600; }
     .s-spd { font-size:12px; }
     .s-net { font-size:12px; font-weight:600; }
+    .b-row { display:grid; grid-template-columns:1fr 80px 76px 10px; gap:4px; align-items:center;
+             background:var(--card); border:1px solid var(--border); border-radius:12px;
+             padding:10px 12px; margin-bottom:8px; }
+    .b-cols { display:grid; grid-template-columns:1fr 80px 76px 10px; gap:4px;
+              color:var(--dim); font-size:12px; padding:0 12px 6px; }
+    .b-cols span:nth-child(n+2) { text-align:right; }
     .s-del { background:none; border:none; color:var(--dim); font-size:14px; text-align:right; }
     .empty-tip { text-align:center; color:var(--dim); font-size:14px; padding:40px 0; }
     /* 详情视图 */
@@ -231,21 +237,35 @@
       <p class="tip">市盈率 = 成分股总市值 / 归母净利润（TTM）。粗略参考：&lt;12 偏低，12–16 中性，&gt;16 偏高（仅为经验区间，不构成投资建议）。</p>
     </div>
 
-    <!-- ============ 沪金（SHFE 黄金主力） ============ -->
+    <!-- ============ 债市（国债/信用债/城投债 + 10Y收益率） ============ -->
+    <div id="tab-bond" hidden>
+      <div class="head"><span class="title">债市<small id="bond-yield-date"></small></span></div>
+      <div class="grid">
+        <div class="cell"><div class="k">中债国债10年收益率</div><div class="v" id="bond-yield">--</div></div>
+        <div class="cell"><div class="k">日变化</div><div class="v flat" id="bond-yield-chg">--</div></div>
+        <div class="cell"><div class="k">数据日期</div><div class="v" id="bond-yield-d">--</div></div>
+      </div>
+      <h2><span class="dot"></span>债券ETF（10 秒刷新）</h2>
+      <div class="b-cols"><span>名称</span><span>最新价</span><span>涨跌幅</span><span></span></div>
+      <div id="bond-list"></div>
+      <p class="tip">十年国债/国债：利率债走势；信用债：企业信用债走势；城投债：地方政府融资平台债券走势。均以代表性 ETF 衡量，红涨绿跌（债价）。收益率上行（绿色）代表债价下跌。</p>
+    </div>
+
+    <!-- ============ 沪金（黄金ETF 跟踪） ============ -->
     <div id="tab-gold" hidden>
       <div class="head"><span class="title">沪金<small id="gold-name"></small></span></div>
       <div class="pe-card">
         <div class="pe-value flat" id="gold-price">--</div>
-        <div class="pe-label">SHFE 黄金主力 · 元/克</div>
+        <div class="pe-label">黄金ETF 华安（518880）· 元/份</div>
         <div class="pe-sub flat" id="gold-chg">--</div>
         <div class="pe-time" id="gold-time"></div>
       </div>
       <div class="grid" style="margin-top:12px">
-        <div class="cell"><div class="k">开盘</div><div class="v" id="gold-open">--</div></div>
+        <div class="cell"><div class="k">今开</div><div class="v" id="gold-open">--</div></div>
         <div class="cell"><div class="k">最高</div><div class="v" id="gold-high">--</div></div>
         <div class="cell"><div class="k">最低</div><div class="v" id="gold-low">--</div></div>
       </div>
-      <p class="tip">交易时段：周一至五 9:00-10:15 / 10:30-11:30 / 13:30-15:00 / 夜盘 21:00-次日 2:30。休盘间隙可能短暂显示 "--"。</p>
+      <p class="tip">沪金期货行情在各免费接口均被限制，本页采用规模最大的黄金ETF（518880）实时报价——它紧密跟踪沪金主力合约，日内走势基本一致。</p>
     </div>
   </div>
 
@@ -254,6 +274,7 @@
     <button class="tab active" data-tab="stock"><span class="ico">📈</span><span>股票</span></button>
     <button class="tab" data-tab="market"><span class="ico">💰</span><span>两融</span></button>
     <button class="tab" data-tab="index"><span class="ico">📊</span><span>市盈率</span></button>
+    <button class="tab" data-tab="bond"><span class="ico">🏛️</span><span>债市</span></button>
     <button class="tab" data-tab="gold"><span class="ico">🥇</span><span>沪金</span></button>
   </div></nav>
 
@@ -833,34 +854,92 @@
       } catch (e) {}
     }
 
-    // ================= 沪金（SHFE 黄金主力，东方财富期货行情） =================
+    // ================= 沪金（黄金ETF 518880，腾讯实时行情，紧密跟踪沪金主力） =================
     let goldCache = null;
 
     async function renderGoldTab() {
       try {
         if (!goldCache || Date.now() - goldCache.t > 10000) {
-          const res = await fetch('https://push2.eastmoney.com/api/qt/stock/get?secid=113.aum&fltt=2&invt=2&fields=f43,f44,f45,f46,f57,f58,f60,f169,f170&_=' + Date.now());
+          const res = await fetch('https://qt.gtimg.cn/q=sh518880&_=' + Date.now());
+          const text = new TextDecoder('gbk').decode(await res.arrayBuffer());
+          const f = text.match(/="(.*)"/)[1].split('~');
+          goldCache = {
+            t: Date.now(), name: f[1],
+            price: +f[3], open: +f[5], high: +f[33], low: +f[34],
+            chg: +f[31], pct: +f[32], time: f[30],
+          };
+        }
+        const d = goldCache;
+        $('gold-name').textContent = d.name;
+        $('gold-price').textContent = d.price.toFixed(3);
+        $('gold-price').className = 'pe-value ' + cls(d.chg);
+        $('gold-chg').textContent = `${sign(d.chg)} (${sign(d.pct)}%)`;
+        $('gold-chg').className = 'pe-sub ' + cls(d.chg);
+        $('gold-open').textContent = d.open.toFixed(3);
+        $('gold-high').textContent = d.high.toFixed(3);
+        $('gold-low').textContent = d.low.toFixed(3);
+        $('gold-time').textContent = '更新于 ' + d.time.slice(8, 10) + ':' + d.time.slice(10, 12) + ':' + d.time.slice(12, 14);
+      } catch (e) {}
+    }
+
+    // ================= 债市（10Y收益率 + 国债/信用债/城投债ETF） =================
+    const BONDS = [
+      { code: 'sh511260', label: '十年国债ETF' },
+      { code: 'sh511010', label: '国债ETF' },
+      { code: 'sh511190', label: '信用债ETF' },
+      { code: 'sh511220', label: '城投债ETF' },
+    ];
+    let bondCache = null, bondYieldCache = null;
+
+    async function renderBondTab() {
+      // 中债国债10年收益率（T日更新，缓存1小时）
+      try {
+        if (!bondYieldCache || Date.now() - bondYieldCache.t > 3600e3) {
+          const res = await fetch('https://datacenter-web.eastmoney.com/api/data/v1/get?reportName=RPTA_WEB_TREASURYYIELD&columns=ALL&pageNumber=1&pageSize=2&sortTypes=-1&sortColumns=SOLAR_DATE&source=WEB&client=WEB');
           const j = await res.json();
-          goldCache = { t: Date.now(), d: j.data };
+          bondYieldCache = { t: Date.now(), rows: j.result.data };
         }
-        const d = goldCache.d;
-        if (!d) return;
-        $('gold-name').textContent = d.f58 || '';
-        if (d.f43 === undefined || d.f43 === '-' || d.f43 === '') {
-          $('gold-price').textContent = '--';
-          $('gold-chg').textContent = '数据更新中（夜盘 21:00 开盘）';
-          $('gold-time').textContent = '';
-          return;
+        const rows = bondYieldCache.rows;
+        if (rows && rows.length) {
+          const y0 = rows[0].EMM00166469;
+          const y1 = rows.length > 1 ? rows[1].EMM00166469 : null;
+          $('bond-yield').textContent = (y0 !== null && y0 !== undefined) ? y0.toFixed(4) + '%' : '--';
+          const bp = (y0 !== null && y1 !== null) ? (y0 - y1) * 100 : null;
+          const el = $('bond-yield-chg');
+          el.textContent = bp === null ? '--' : (bp > 0 ? '+' : '') + bp.toFixed(2) + 'bp';
+          el.className = 'v ' + (bp === null ? 'flat' : bp > 0 ? 'down' : bp < 0 ? 'up' : 'flat');
+          $('bond-yield-d').textContent = String(rows[0].SOLAR_DATE).slice(5, 10);
+          $('bond-yield-date').textContent = `(${String(rows[0].SOLAR_DATE).slice(0, 10)})`;
         }
-        const price = +d.f43, chg = parseFloat(d.f169), pct = parseFloat(d.f170);
-        $('gold-price').textContent = price.toFixed(2);
-        $('gold-price').className = 'pe-value ' + cls(chg);
-        $('gold-chg').textContent = `${chg > 0 ? '+' : ''}${chg.toFixed(2)} (${pct > 0 ? '+' : ''}${pct.toFixed(2)}%)`;
-        $('gold-chg').className = 'pe-sub ' + cls(chg);
-        $('gold-open').textContent = isNaN(+d.f46) ? '--' : (+d.f46).toFixed(2);
-        $('gold-high').textContent = isNaN(+d.f44) ? '--' : (+d.f44).toFixed(2);
-        $('gold-low').textContent = isNaN(+d.f45) ? '--' : (+d.f45).toFixed(2);
-        $('gold-time').textContent = '更新于 ' + new Date().toLocaleTimeString('zh-CN', { hour12: false });
+      } catch (e) {}
+      // 债券ETF行情（10秒缓存）
+      try {
+        if (!bondCache || Date.now() - bondCache.t > 10000) {
+          const res = await fetch('https://qt.gtimg.cn/q=' + BONDS.map(b => b.code).join(',') + '&_=' + Date.now());
+          const text = new TextDecoder('gbk').decode(await res.arrayBuffer());
+          const q = {};
+          for (const m of text.matchAll(/v_(\w+)="([^"]*)"/g)) {
+            const f = m[2].split('~');
+            if (f.length < 35 || !f[1]) continue;
+            q[m[1]] = { name: f[1], price: +f[3], chg: +f[31], pct: +f[32] };
+          }
+          bondCache = { t: Date.now(), q };
+        }
+        const box = $('bond-list');
+        box.innerHTML = '';
+        BONDS.forEach(b => {
+          const d = bondCache.q[b.code];
+          const row = document.createElement('div');
+          row.className = 'b-row';
+          if (!d) {
+            row.innerHTML = `<div class="s-name">${b.label}</div><div class="s-price flat">--</div><div class="s-pct flat">--</div><span></span>`;
+          } else {
+            row.innerHTML = `<div><div class="s-name">${d.name}</div><div class="s-code">${b.code.toUpperCase()}</div></div>
+              <div class="s-price ${cls(d.chg)}">${d.price.toFixed(3)}</div>
+              <div class="s-pct ${cls(d.chg)}">${sign(d.pct)}%</div><span></span>`;
+          }
+          box.appendChild(row);
+        });
       } catch (e) {}
     }
 
@@ -869,9 +948,11 @@
       $('tab-stock').hidden = name !== 'stock';
       $('tab-market').hidden = name !== 'market';
       $('tab-index').hidden = name !== 'index';
+      $('tab-bond').hidden = name !== 'bond';
       $('tab-gold').hidden = name !== 'gold';
       if (name === 'market') renderMarketTab();
       if (name === 'index') renderIndexTab();
+      if (name === 'bond') renderBondTab();
       if (name === 'gold') renderGoldTab();
     }
 
@@ -968,6 +1049,7 @@
       setInterval(klineTick, KLINE_REFRESH_MS);
       setInterval(marginTick, 1800000);               // 两融数据 30 分钟同步
       setInterval(() => { if (!$('tab-gold').hidden) renderGoldTab(); }, 10000);   // 沪金 10 秒刷新
+      setInterval(() => { if (!$('tab-bond').hidden) renderBondTab(); }, 10000);   // 债市 10 秒刷新
       setInterval(() => {
         const left = Math.max(0, (nextAt - Date.now()) / 1000);
         $('st-next').textContent = left.toFixed(1) + 's 后刷新';
