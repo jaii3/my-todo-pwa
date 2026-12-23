@@ -109,7 +109,7 @@ def get_market_totals():
     page = 1
     while page <= 12:
         url = ('https://datacenter-web.eastmoney.com/api/data/v1/get?'
-               'reportName=RPTA_WEB_RZRQ_GGMX&columns=SCODE,DATE,RZYE,RQYE,RZMRE'
+               'reportName=RPTA_WEB_RZRQ_GGMX&columns=SCODE,DATE,RZYE,RQYE,RZMRE,RZJME'
                '&pageNumber={}&pageSize=500&sortTypes=-1&sortColumns=DATE&source=WEB&client=WEB'
                .format(page))
         j = json.loads(http_get(url))
