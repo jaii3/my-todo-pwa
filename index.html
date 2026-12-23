@@ -230,6 +230,23 @@
       </div>
       <p class="tip">市盈率 = 成分股总市值 / 归母净利润（TTM）。粗略参考：&lt;12 偏低，12–16 中性，&gt;16 偏高（仅为经验区间，不构成投资建议）。</p>
     </div>
+
+    <!-- ============ 沪金（SHFE 黄金主力） ============ -->
+    <div id="tab-gold" hidden>
+      <div class="head"><span class="title">沪金<small id="gold-name"></small></span></div>
+      <div class="pe-card">
+        <div class="pe-value flat" id="gold-price">--</div>
+        <div class="pe-label">SHFE 黄金主力 · 元/克</div>
+        <div class="pe-sub flat" id="gold-chg">--</div>
+        <div class="pe-time" id="gold-time"></div>
+      </div>
+      <div class="grid" style="margin-top:12px">
+        <div class="cell"><div class="k">开盘</div><div class="v" id="gold-open">--</div></div>
+        <div class="cell"><div class="k">最高</div><div class="v" id="gold-high">--</div></div>
+        <div class="cell"><div class="k">最低</div><div class="v" id="gold-low">--</div></div>
+      </div>
+      <p class="tip">交易时段：周一至五 9:00-10:15 / 10:30-11:30 / 13:30-15:00 / 夜盘 21:00-次日 2:30。休盘间隙可能短暂显示 "--"。</p>
+    </div>
   </div>
 
   <!-- 底部导航栏 -->
@@ -237,6 +254,7 @@
     <button class="tab active" data-tab="stock"><span class="ico">📈</span><span>股票</span></button>
     <button class="tab" data-tab="market"><span class="ico">💰</span><span>两融</span></button>
     <button class="tab" data-tab="index"><span class="ico">📊</span><span>市盈率</span></button>
+    <button class="tab" data-tab="gold"><span class="ico">🥇</span><span>沪金</span></button>
   </div></nav>
 
   <!-- 添加股票弹窗 -->
@@ -815,13 +833,46 @@
       } catch (e) {}
     }
 
+    // ================= 沪金（SHFE 黄金主力，东方财富期货行情） =================
+    let goldCache = null;
+
+    async function renderGoldTab() {
+      try {
+        if (!goldCache || Date.now() - goldCache.t > 10000) {
+          const res = await fetch('https://push2.eastmoney.com/api/qt/stock/get?secid=113.aum&fltt=2&invt=2&fields=f43,f44,f45,f46,f57,f58,f60,f169,f170&_=' + Date.now());
+          const j = await res.json();
+          goldCache = { t: Date.now(), d: j.data };
+        }
+        const d = goldCache.d;
+        if (!d) return;
+        $('gold-name').textContent = d.f58 || '';
+        if (d.f43 === undefined || d.f43 === '-' || d.f43 === '') {
+          $('gold-price').textContent = '--';
+          $('gold-chg').textContent = '数据更新中（夜盘 21:00 开盘）';
+          $('gold-time').textContent = '';
+          return;
+        }
+        const price = +d.f43, chg = parseFloat(d.f169), pct = parseFloat(d.f170);
+        $('gold-price').textContent = price.toFixed(2);
+        $('gold-price').className = 'pe-value ' + cls(chg);
+        $('gold-chg').textContent = `${chg > 0 ? '+' : ''}${chg.toFixed(2)} (${pct > 0 ? '+' : ''}${pct.toFixed(2)}%)`;
+        $('gold-chg').className = 'pe-sub ' + cls(chg);
+        $('gold-open').textContent = isNaN(+d.f46) ? '--' : (+d.f46).toFixed(2);
+        $('gold-high').textContent = isNaN(+d.f44) ? '--' : (+d.f44).toFixed(2);
+        $('gold-low').textContent = isNaN(+d.f45) ? '--' : (+d.f45).toFixed(2);
+        $('gold-time').textContent = '更新于 ' + new Date().toLocaleTimeString('zh-CN', { hour12: false });
+      } catch (e) {}
+    }
+
     function switchTab(name) {
       document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.tab === name));
       $('tab-stock').hidden = name !== 'stock';
       $('tab-market').hidden = name !== 'market';
       $('tab-index').hidden = name !== 'index';
+      $('tab-gold').hidden = name !== 'gold';
       if (name === 'market') renderMarketTab();
       if (name === 'index') renderIndexTab();
+      if (name === 'gold') renderGoldTab();
     }
 
     async function klineTick() {
@@ -916,6 +967,7 @@
       await tick();
       setInterval(klineTick, KLINE_REFRESH_MS);
       setInterval(marginTick, 1800000);               // 两融数据 30 分钟同步
+      setInterval(() => { if (!$('tab-gold').hidden) renderGoldTab(); }, 10000);   // 沪金 10 秒刷新
       setInterval(() => {
         const left = Math.max(0, (nextAt - Date.now()) / 1000);
         $('st-next').textContent = left.toFixed(1) + 's 后刷新';
