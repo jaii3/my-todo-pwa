@@ -102,6 +102,55 @@ def get_margin(code, n=2):
         return []
 
 
+def get_market_totals():
+    """汇总全市场两融：对个股明细当日全部记录求和，返回最新交易日的合计"""
+    total_rzye = total_rqye = total_rzmre = total_rzjme = 0.0
+    date = ''
+    page = 1
+    while page <= 12:
+        url = ('https://datacenter-web.eastmoney.com/api/data/v1/get?'
+               'reportName=RPTA_WEB_RZRQ_GGMX&columns=SCODE,DATE,RZYE,RQYE,RZMRE'
+               '&pageNumber={}&pageSize=500&sortTypes=-1&sortColumns=DATE&source=WEB&client=WEB'
+               .format(page))
+        j = json.loads(http_get(url))
+        if not j.get('success') or not j.get('result') or not j['result'].get('data'):
+            break
+        for r in j['result']['data']:
+            d = str(r.get('DATE') or '')[:10]
+            if not d:
+                continue
+            if not date:
+                date = d
+            if d != date:          # 只累加最新一个交易日
+                continue
+            total_rzye += r.get('RZYE') or 0
+            total_rqye += r.get('RQYE') or 0
+            total_rzmre += r.get('RZMRE') or 0
+            total_rzjme += r.get('RZJME') or 0
+        if page >= (j['result'].get('pages') or 1):
+            break
+        page += 1
+    return {'date': date, 'rzye': total_rzye, 'rqye': total_rqye, 'rzmre': total_rzmre, 'rzjme': total_rzjme}
+
+
+HISTORY_FILE = os.path.join(BASE_DIR, 'market_history.json')
+
+
+def record_market_history(totals):
+    """把最新交易日的全市场两融合计追加进 market_history.json（供页面展示历史）"""
+    try:
+        hist = json.load(open(HISTORY_FILE, encoding='utf-8'))
+    except Exception:
+        hist = []
+    if totals.get('date') and (not hist or hist[-1].get('date') != totals['date']):
+        hist.append(totals)
+        hist = hist[-120:]
+        with open(HISTORY_FILE, 'w', encoding='utf-8') as fp:
+            json.dump(hist, fp, ensure_ascii=False)
+        return True
+    return False
+
+
 def load_state():
     try:
         return json.load(open(STATE_FILE, encoding='utf-8'))
@@ -213,6 +262,17 @@ def main():
     while True:
         try:
             print(check_once(state))
+            # 每天记录一次全市场两融合计到 market_history.json（页面数据中心用）
+            run_day = time.strftime('%Y-%m-%d')
+            if state.get('mkt:recorded') != run_day:
+                try:
+                    totals = get_market_totals()
+                    if record_market_history(totals):
+                        print(f'[两融] 已记录 {totals["date"]} 全市场: 融资 {totals["rzye"] / 1e12:.3f}万亿 '
+                              f'融券 {totals["rqye"] / 1e8:.1f}亿')
+                    state['mkt:recorded'] = run_day
+                except Exception as e:
+                    print(f'[两融] 全市场汇总失败: {e}')
             save_state(state)
         except KeyboardInterrupt:
             print('已停止')
