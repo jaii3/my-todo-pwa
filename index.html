@@ -265,7 +265,18 @@
         <div class="cell"><div class="k">最高</div><div class="v" id="gold-high">--</div></div>
         <div class="cell"><div class="k">最低</div><div class="v" id="gold-low">--</div></div>
       </div>
-      <p class="tip">沪金期货行情在各免费接口均被限制，本页采用规模最大的黄金ETF（518880）实时报价——它紧密跟踪沪金主力合约，日内走势基本一致。</p>
+      <h2><span class="dot"></span>国际金价（10 秒刷新）</h2>
+      <div class="b-cols"><span>名称</span><span>最新价</span><span>涨跌幅</span><span></span></div>
+      <div id="gold-list"></div>
+      <p class="tip">沪金期货行情在各免费接口均被限制，上方采用规模最大的黄金ETF（518880）实时报价，紧密跟踪沪金主力。伦敦金为现货黄金（美元/盎司）；黄金9999按伦敦金 × 在岸人民币汇率折算（元/克，约合值，与上金所实盘价略有差异）。</p>
+    </div>
+
+    <!-- ============ 美股指数 ============ -->
+    <div id="tab-us" hidden>
+      <div class="head"><span class="title">美股指数<small id="us-time"></small></span></div>
+      <div class="b-cols"><span>名称</span><span>最新价</span><span>涨跌幅</span><span></span></div>
+      <div id="us-list"></div>
+      <p class="tip">美股交易时段（北京时间）：夏令时 21:30-次日 4:00，冬令时 22:30-次日 5:00。收盘后显示最近收盘数据，开盘时段 10 秒刷新。</p>
     </div>
   </div>
 
@@ -276,6 +287,7 @@
     <button class="tab" data-tab="index"><span class="ico">📊</span><span>市盈率</span></button>
     <button class="tab" data-tab="bond"><span class="ico">🏛️</span><span>债市</span></button>
     <button class="tab" data-tab="gold"><span class="ico">🥇</span><span>沪金</span></button>
+    <button class="tab" data-tab="us"><span class="ico">🇺🇸</span><span>美股</span></button>
   </div></nav>
 
   <!-- 添加股票弹窗 -->
@@ -854,31 +866,94 @@
       } catch (e) {}
     }
 
-    // ================= 沪金（黄金ETF 518880，腾讯实时行情，紧密跟踪沪金主力） =================
+    // ================= 沪金（518880 + 伦敦金 + 黄金9999折算） =================
     let goldCache = null;
+    const OZ_PER_GRAM = 31.1034768;
 
     async function renderGoldTab() {
       try {
         if (!goldCache || Date.now() - goldCache.t > 10000) {
-          const res = await fetch('https://qt.gtimg.cn/q=sh518880&_=' + Date.now());
+          const res = await fetch('https://qt.gtimg.cn/q=sh518880,hf_XAU,whUSDCNY&_=' + Date.now());
           const text = new TextDecoder('gbk').decode(await res.arrayBuffer());
-          const f = text.match(/="(.*)"/)[1].split('~');
-          goldCache = {
-            t: Date.now(), name: f[1],
-            price: +f[3], open: +f[5], high: +f[33], low: +f[34],
-            chg: +f[31], pct: +f[32], time: f[30],
-          };
+          const g = text.match(/v_sh518880="([^"]*)"/)[1].split('~');
+          const h = text.match(/v_hf_XAU="([^"]*)"/)[1].split(',');
+          const w = text.match(/v_whUSDCNY="([^"]*)"/)[1].split('~');
+          goldCache = { t: Date.now(), g, h, w };
         }
-        const d = goldCache;
-        $('gold-name').textContent = d.name;
-        $('gold-price').textContent = d.price.toFixed(3);
-        $('gold-price').className = 'pe-value ' + cls(d.chg);
-        $('gold-chg').textContent = `${sign(d.chg)} (${sign(d.pct)}%)`;
-        $('gold-chg').className = 'pe-sub ' + cls(d.chg);
-        $('gold-open').textContent = d.open.toFixed(3);
-        $('gold-high').textContent = d.high.toFixed(3);
-        $('gold-low').textContent = d.low.toFixed(3);
-        $('gold-time').textContent = '更新于 ' + d.time.slice(8, 10) + ':' + d.time.slice(10, 12) + ':' + d.time.slice(12, 14);
+        const { g, h, w } = goldCache;
+        // 518880 主卡
+        $('gold-name').textContent = g[1];
+        const price = +g[3], chg = +g[31], pct = +g[32];
+        $('gold-price').textContent = price.toFixed(3);
+        $('gold-price').className = 'pe-value ' + cls(chg);
+        $('gold-chg').textContent = `${sign(chg)} (${sign(pct)}%)`;
+        $('gold-chg').className = 'pe-sub ' + cls(chg);
+        $('gold-open').textContent = (+g[5]).toFixed(3);
+        $('gold-high').textContent = (+g[33]).toFixed(3);
+        $('gold-low').textContent = (+g[34]).toFixed(3);
+        $('gold-time').textContent = '更新于 ' + g[30].slice(8, 10) + ':' + g[30].slice(10, 12) + ':' + g[30].slice(12, 14);
+        // 伦敦金 + 黄金9999（约合）
+        const box = $('gold-list');
+        box.innerHTML = '';
+        const xau = parseFloat(h[0]), xauPct = parseFloat(h[1]);
+        const fx = parseFloat(w[3]);
+        if (!isNaN(xau)) {
+          const au9999 = xau * fx / OZ_PER_GRAM;
+          [
+            { name: '伦敦金 XAU', sub: '美元/盎司', p: xau.toFixed(2), pct: xauPct },
+            { name: '黄金9999（约合）', sub: '元/克', p: au9999.toFixed(2), pct: xauPct },
+          ].forEach(r => {
+            const row = document.createElement('div');
+            row.className = 'b-row';
+            row.innerHTML = `<div><div class="s-name">${r.name}</div><div class="s-code">${r.sub}</div></div>
+              <div class="s-price ${cls(r.pct)}">${r.p}</div>
+              <div class="s-pct ${cls(r.pct)}">${sign(r.pct)}%</div><span></span>`;
+            box.appendChild(row);
+          });
+        }
+      } catch (e) {}
+    }
+
+    // ================= 美股指数 =================
+    const US_INDEXES = [
+      { code: 'usIXIC', label: '纳斯达克综合' },
+      { code: 'usNDX', label: '纳斯达克100' },
+      { code: 'usINX', label: '标普500' },
+      { code: 'usDJI', label: '道琼斯' },
+    ];
+    let usCache = null;
+
+    async function renderUsTab() {
+      try {
+        if (!usCache || Date.now() - usCache.t > 10000) {
+          const res = await fetch('https://qt.gtimg.cn/q=' + US_INDEXES.map(x => x.code).join(',') + '&_=' + Date.now());
+          const text = new TextDecoder('gbk').decode(await res.arrayBuffer());
+          const q = {};
+          for (const m of text.matchAll(/v_(\w+)="([^"]*)"/g)) {
+            const f = m[2].split('~');
+            if (f.length < 33 || !f[1]) continue;
+            q[m[1]] = { name: f[1], price: +f[3], chg: +f[31], pct: +f[32], time: f[30] };
+          }
+          usCache = { t: Date.now(), q };
+        }
+        const box = $('us-list');
+        box.innerHTML = '';
+        let lastTime = '';
+        US_INDEXES.forEach(x => {
+          const d = usCache.q[x.code];
+          const row = document.createElement('div');
+          row.className = 'b-row';
+          if (!d) {
+            row.innerHTML = `<div class="s-name">${x.label}</div><div class="s-price flat">--</div><div class="s-pct flat">--</div><span></span>`;
+          } else {
+            lastTime = d.time;
+            row.innerHTML = `<div><div class="s-name">${d.name}</div><div class="s-code">${x.label}</div></div>
+              <div class="s-price ${cls(d.chg)}">${d.price.toLocaleString('en-US', { minimumFractionDigits: 2 })}</div>
+              <div class="s-pct ${cls(d.chg)}">${sign(d.pct)}%</div><span></span>`;
+          }
+          box.appendChild(row);
+        });
+        $('us-time').textContent = lastTime || '';
       } catch (e) {}
     }
 
@@ -950,10 +1025,12 @@
       $('tab-index').hidden = name !== 'index';
       $('tab-bond').hidden = name !== 'bond';
       $('tab-gold').hidden = name !== 'gold';
+      $('tab-us').hidden = name !== 'us';
       if (name === 'market') renderMarketTab();
       if (name === 'index') renderIndexTab();
       if (name === 'bond') renderBondTab();
       if (name === 'gold') renderGoldTab();
+      if (name === 'us') renderUsTab();
     }
 
     async function klineTick() {
@@ -1050,6 +1127,7 @@
       setInterval(marginTick, 1800000);               // 两融数据 30 分钟同步
       setInterval(() => { if (!$('tab-gold').hidden) renderGoldTab(); }, 10000);   // 沪金 10 秒刷新
       setInterval(() => { if (!$('tab-bond').hidden) renderBondTab(); }, 10000);   // 债市 10 秒刷新
+      setInterval(() => { if (!$('tab-us').hidden) renderUsTab(); }, 10000);       // 美股 10 秒刷新
       setInterval(() => {
         const left = Math.max(0, (nextAt - Date.now()) / 1000);
         $('st-next').textContent = left.toFixed(1) + 's 后刷新';
