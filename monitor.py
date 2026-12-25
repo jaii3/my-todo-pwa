@@ -140,31 +140,33 @@ VALUATION_FILE = os.path.join(BASE_DIR, 'valuation.json')
 TURNOVER_FILE = os.path.join(BASE_DIR, 'turnover_history.json')
 
 
-def get_turnover(lmt=3):
-    """沪深两市日成交额合计（东财日K的成交额字段，亿元），返回最近一个已完成交易日"""
-    total_by_date = {}
-    for secid in ('1.000001', '0.399001'):
-        url = ('https://push2his.eastmoney.com/api/qt/stock/kline/get?secid={}'
-               '&fields1=f1,f2,f3&fields2=f51,f57&klt=101&fqt=0&lmt={}&end=20500101'
-               .format(secid, lmt))
-        j = json.loads(http_get(url))
-        for row in j['data']['klines']:
-            d, amt = row.split(',')
-            total_by_date[d] = total_by_date.get(d, 0) + float(amt)
-    today = time.strftime('%Y-%m-%d')
-    dates = sorted(total_by_date)
-    target = dates[-1]
-    if target >= today and len(dates) >= 2:
-        target = dates[-2]                  # 今天未收盘，取最近已完成交易日
-    return {'date': target, 'amount': total_by_date[target] / 1e8}
+def get_turnover():
+    """沪深两市当日成交额合计（腾讯指数行情 f37=成交额(万元)，换算为亿元）。
+    东财 push2his 在 Actions 上连不通，腾讯可用，故用实时行情字段。"""
+    text = http_get(f'{QUOTE_BASE}sh000001,sz399001&_={int(time.time())}', encoding='gbk')
+    total = 0.0
+    quote_date = ''
+    quote_hhmm = ''
+    for m in re.finditer(r'v_\w+="([^"]*)"', text):
+        f = m.group(1).split('~')
+        if len(f) < 38 or not f[1]:
+            continue
+        total += float(f[37] or 0)
+        if not quote_date:
+            quote_date = f[30][:8]
+            quote_hhmm = f[30][8:12]
+    return {'date': f'{quote_date[:4]}-{quote_date[4:6]}-{quote_date[6:8]}',
+            'hhmm': quote_hhmm,
+            'amount': total / 1e4}
 
 
 def record_turnover():
-    """记录两市成交额到 turnover_history.json（只记已完成交易日）"""
+    """收盘后记录两市成交额到 turnover_history.json；盘中/开盘前跳过"""
     t = get_turnover()
     today = time.strftime('%Y-%m-%d')
-    if t['date'] >= today:
-        print(f"[成交额] {t['date']} 今日尚未收盘，跳过记录")
+    finished = (t['date'] < today) or (t['hhmm'] >= '1500')
+    if not finished:
+        print(f"[成交额] {t['date']} 尚未收盘（{t['hhmm']}），跳过记录")
         return False
     try:
         hist = json.load(open(TURNOVER_FILE, encoding='utf-8'))
@@ -180,20 +182,41 @@ def record_turnover():
 
 
 def get_us_valuation():
-    """抓取 multpl.com 的标普500 / 纳斯达克100 PE（Actions 美国节点访问稳定）"""
+    """抓取美股指数 PE。multpl/macrotrends 屏蔽数据中心 IP，优先 stockanalysis，
+    其余源按可用性兜底；东财的数据中心接口在 Actions 上稳定，但不含美股 PE。"""
+    sources = [
+        ('stockanalysis',
+         {'spx': 'https://stockanalysis.com/index/spx/',
+          'ndx': 'https://stockanalysis.com/index/ndx/'},
+         lambda html, key: (
+             re.search(r'"peRatio"\s*:\s*"?([0-9]+\.[0-9]+)', html)
+             or re.search(r'PE Ratio[^0-9]{0,40}([0-9]+\.[0-9]+)', re.sub(r'<[^>]+>', ' ', html), re.I)
+         )),
+        ('macrotrends',
+         {'spx': 'https://macrotrends.net/stocks/charts/SPY/spdr-sp-500-etf-trust/pe-ratio',
+          'ndx': 'https://macrotrends.net/stocks/charts/QQQ/invesco-qqq/pe-ratio'},
+         lambda html, key: re.search(r'PE Ratio[^0-9]{0,60}([0-9]+\.[0-9]+)',
+                                     re.sub(r'<[^>]+>', ' ', html), re.I)),
+        ('multpl',
+         {'spx': 'https://www.multpl.com/s-p-500-pe-ratio',
+          'ndx': 'https://www.multpl.com/nasdaq-100-pe-ratio'},
+         lambda html, key: re.search(r'PE Ratio[^0-9]{0,60}([0-9]+\.[0-9]+)',
+                                     re.sub(r'<[^>]+>', ' ', html), re.I)),
+    ]
     out = {}
-    for key, url in (('spx', 'https://www.multpl.com/s-p-500-pe-ratio'),
-                     ('ndx', 'https://www.multpl.com/nasdaq-100-pe-ratio')):
-        try:
-            html = http_get(url)
-            text = re.sub(r'<[^>]+>', ' ', html)
-            m = re.search(r'PE Ratio[^0-9]{0,60}([0-9]+\.[0-9]+)', text, re.I)
-            if m:
-                out[key] = float(m.group(1))
-            else:
-                print(f'[估值] {key} 未能从页面解析出 PE')
-        except Exception as e:
-            print(f'[估值] {key} 获取失败: {e}')
+    for key in ('spx', 'ndx'):
+        for name, urls, parse in sources:
+            if key in out:
+                break
+            try:
+                m = parse(http_get(urls[key]), key)
+                if m:
+                    out[key] = float(m.group(1))
+                    print(f'[估值] {key} 从 {name} 解析到 PE={out[key]}')
+                    break
+                print(f'[估值] {key} {name} 未能解析')
+            except Exception as e:
+                print(f'[估值] {key} {name} 失败: {e}')
     return out
 
 
