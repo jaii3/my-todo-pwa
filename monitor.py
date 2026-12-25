@@ -134,6 +134,41 @@ def get_market_totals():
 
 
 HISTORY_FILE = os.path.join(BASE_DIR, 'market_history.json')
+VALUATION_FILE = os.path.join(BASE_DIR, 'valuation.json')
+
+
+def get_us_valuation():
+    """抓取 multpl.com 的标普500 / 纳斯达克100 PE（Actions 美国节点访问稳定）"""
+    out = {}
+    for key, url in (('spx', 'https://www.multpl.com/s-p-500-pe-ratio'),
+                     ('ndx', 'https://www.multpl.com/nasdaq-100-pe-ratio')):
+        try:
+            html = http_get(url)
+            text = re.sub(r'<[^>]+>', ' ', html)
+            m = re.search(r'PE Ratio[^0-9]{0,60}([0-9]+\.[0-9]+)', text, re.I)
+            if m:
+                out[key] = float(m.group(1))
+            else:
+                print(f'[估值] {key} 未能从页面解析出 PE')
+        except Exception as e:
+            print(f'[估值] {key} 获取失败: {e}')
+    return out
+
+
+def record_valuation():
+    try:
+        data = json.load(open(VALUATION_FILE, encoding='utf-8'))
+    except Exception:
+        data = {}
+    changed = False
+    for k, v in get_us_valuation().items():
+        if not data.get(k) or data[k].get('pe') != v:
+            data[k] = {'pe': v, 'date': time.strftime('%Y-%m-%d')}
+            changed = True
+    if changed:
+        with open(VALUATION_FILE, 'w', encoding='utf-8') as fp:
+            json.dump(data, fp, ensure_ascii=False)
+    return changed
 
 
 def record_market_history(totals):
@@ -273,6 +308,14 @@ def main():
                     state['mkt:recorded'] = run_day
                 except Exception as e:
                     print(f'[两融] 全市场汇总失败: {e}')
+            # 每天更新一次美股指数估值（valuation.json，页面估值页用）
+            if state.get('val:recorded') != run_day:
+                try:
+                    if record_valuation():
+                        print('[估值] 已更新标普500/纳斯达克100 PE')
+                    state['val:recorded'] = run_day
+                except Exception as e:
+                    print(f'[估值] 失败: {e}')
             save_state(state)
         except KeyboardInterrupt:
             print('已停止')

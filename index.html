@@ -50,6 +50,11 @@
     .pe-label { color:var(--dim); font-size:13px; margin-top:8px; }
     .pe-sub { font-size:16px; font-weight:600; margin-top:14px; font-variant-numeric:tabular-nums; }
     .pe-time { color:var(--dim); font-size:12px; margin-top:6px; }
+    .pe-line { display:flex; justify-content:space-between; align-items:baseline;
+               padding:10px 4px; border-bottom:1px solid var(--border); font-size:14px; }
+    .pe-line:last-of-type { border-bottom:none; }
+    .pe-line .k { color:var(--dim); }
+    .pe-line b { font-size:20px; font-weight:700; font-variant-numeric:tabular-nums; }
     [hidden] { display:none !important; }
     .head { display:flex; align-items:center; gap:8px; margin:6px 0 12px; }
     .title { font-size:22px; font-weight:700; }
@@ -225,16 +230,21 @@
       <p class="tip">历史由云端监控每个交易日自动累积（ GitHub Actions 盘后汇总交易所数据），随时间增长。</p>
     </div>
 
-    <!-- ============ 沪深300 市盈率 ============ -->
+    <!-- ============ 指数估值 ============ -->
     <div id="tab-index" hidden>
       <div class="head"><span class="title">指数估值</span></div>
       <div class="pe-card">
         <div class="pe-value flat" id="pe-value">--</div>
-        <div class="pe-label">沪深300 · PE-TTM</div>
+        <div class="pe-label">沪深300 · PE-TTM · 实时</div>
         <div class="pe-sub flat" id="pe-sub">--</div>
         <div class="pe-time" id="pe-time"></div>
       </div>
-      <p class="tip">市盈率 = 成分股总市值 / 归母净利润（TTM）。粗略参考：&lt;12 偏低，12–16 中性，&gt;16 偏高（仅为经验区间，不构成投资建议）。</p>
+      <div class="pe-card" style="margin-top:12px;padding:14px 16px">
+        <div class="pe-line"><span>标普500 · PE</span><b id="pe-spx">--</b></div>
+        <div class="pe-line"><span>纳斯达克100 · PE</span><b id="pe-ndx">--</b></div>
+        <div class="pe-time" id="pe-us-time">数据每日更新一次</div>
+      </div>
+      <p class="tip">市盈率 = 成分股总市值 / 归母净利润（TTM）。沪深300 为实时行情自带估值；美股指数估值数据源为 multpl.com（每日盘后由云端更新，随交易所财报季变化）。粗略参考：沪深300 &lt;12 偏低 / &gt;16 偏高；标普500 ~15-25 区间波动；纳指100 通常高于标普（仅为经验区间，不构成投资建议）。</p>
     </div>
 
     <!-- ============ 债市（国债/信用债/城投债 + 10Y收益率） ============ -->
@@ -294,7 +304,7 @@
   <nav class="tabbar"><div class="tabbar-inner">
     <button class="tab active" data-tab="stock"><span class="ico">📈</span><span>股票</span></button>
     <button class="tab" data-tab="market"><span class="ico">💰</span><span>两融</span></button>
-    <button class="tab" data-tab="index"><span class="ico">📊</span><span>市盈率</span></button>
+    <button class="tab" data-tab="index"><span class="ico">📊</span><span>估值</span></button>
     <button class="tab" data-tab="bond"><span class="ico">🏛️</span><span>债市</span></button>
     <button class="tab" data-tab="gold"><span class="ico">🥇</span><span>沪金</span></button>
     <button class="tab" data-tab="us"><span class="ico">🌏</span><span>全球</span></button>
@@ -822,7 +832,7 @@
       'https://raw.githubusercontent.com/jaii3/my-todo-pwa/main/market_history.json',
       'https://cdn.jsdelivr.net/gh/jaii3/my-todo-pwa@main/market_history.json',
     ];
-    let marketCache = null, indexCache = null;
+    let marketCache = null, indexCache = null, usValCache = null;
 
     async function fetchMarketHistory() {
       for (const url of HISTORY_URLS) {
@@ -860,6 +870,7 @@
     }
 
     async function renderIndexTab() {
+      // 沪深300 实时 PE-TTM
       try {
         if (!indexCache || Date.now() - indexCache.t > 300e3) {
           const res = await fetch('https://qt.gtimg.cn/q=sh000300&_=' + Date.now());
@@ -873,6 +884,23 @@
         $('pe-sub').textContent = `${c.name} ${c.price.toFixed(2)} (${sign(c.pct)}%)`;
         $('pe-sub').className = 'pe-sub ' + cls(c.pct);
         $('pe-time').textContent = '更新于 ' + c.time.slice(8, 10) + ':' + c.time.slice(10, 12);
+      } catch (e) {}
+      // 标普500 / 纳斯达克100 PE（云端每日更新）
+      try {
+        if (!usValCache || Date.now() - usValCache.t > 1800e3) {
+          let v = {};
+          for (const u of ['https://raw.githubusercontent.com/jaii3/my-todo-pwa/main/valuation.json',
+                           'https://cdn.jsdelivr.net/gh/jaii3/my-todo-pwa@main/valuation.json']) {
+            try { v = await (await fetch(u + '?_=' + Date.now())).json(); break; } catch (e) {}
+          }
+          usValCache = { t: Date.now(), v };
+        }
+        const v = usValCache.v || {};
+        $('pe-spx').textContent = v.spx && v.spx.pe ? v.spx.pe.toFixed(2) : '--';
+        $('pe-ndx').textContent = v.ndx && v.ndx.pe ? v.ndx.pe.toFixed(2) : '--';
+        $('pe-us-time').textContent = (v.spx && v.spx.date)
+          ? `数据日期 ${v.spx.date}（每日更新）`
+          : '数据今日盘后自动生成（云端每日更新一次）';
       } catch (e) {}
     }
 
@@ -1195,7 +1223,8 @@
       setInterval(marginTick, 1800000);               // 两融数据 30 分钟同步
       setInterval(() => { if (!$('tab-gold').hidden) renderGoldTab(); }, 10000);   // 沪金 10 秒刷新
       setInterval(() => { if (!$('tab-bond').hidden) renderBondTab(); }, 10000);   // 债市 10 秒刷新
-      setInterval(() => { if (!$('tab-us').hidden) renderUsTab(); }, 10000);       // 美股 10 秒刷新
+      setInterval(() => { if (!$('tab-us').hidden) renderUsTab(); }, 10000);       // 全球 10 秒刷新
+      setInterval(() => { if (!$('tab-index').hidden) renderIndexTab(); }, 60000); // 估值 60 秒刷新
       setInterval(() => {
         const left = Math.max(0, (nextAt - Date.now()) / 1000);
         $('st-next').textContent = left.toFixed(1) + 's 后刷新';
