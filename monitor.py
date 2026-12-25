@@ -191,20 +191,24 @@ def get_us_valuation():
                         {'spx': 'SPY', 'ndx': 'QQQ'},
                         'alpha'))
     sources.extend([
-        ('stockanalysis',
-         {'spx': 'https://stockanalysis.com/index/spx/',
-          'ndx': 'https://stockanalysis.com/index/ndx/'},
-         'regex_json'),
+        # siblisresearch 实测在 Actions 上稳定可达：USA 大盘 PE 作为标普500参考、纳指100 专属页面
         ('siblis',
-         {'spx': 'https://siblisresearch.com/data/sp-500-earnings/'},
-         'regex_text'),
+         {'spx': ('https://siblisresearch.com/data/pe-ratios-by-country/',
+                  r'United States, trailing P/E</div><div class="v">([0-9]+\.[0-9]+)'),
+          'ndx': ('https://siblisresearch.com/data/nasdaq-100-pe-ratio/',
+                  r'Trailing P/E</div><div class="v">([0-9]+\.[0-9]+)')},
+         'raw'),
+        ('stockanalysis',
+         {'spx': ('https://stockanalysis.com/index/spx/', None),
+          'ndx': ('https://stockanalysis.com/index/ndx/', None)},
+         'regex_json'),
         ('macrotrends',
-         {'spx': 'https://macrotrends.net/stocks/charts/SPY/spdr-sp-500-etf-trust/pe-ratio',
-          'ndx': 'https://macrotrends.net/stocks/charts/QQQ/invesco-qqq/pe-ratio'},
+         {'spx': ('https://macrotrends.net/stocks/charts/SPY/spdr-sp-500-etf-trust/pe-ratio', None),
+          'ndx': ('https://macrotrends.net/stocks/charts/QQQ/invesco-qqq/pe-ratio', None)},
          'regex_text'),
         ('multpl',
-         {'spx': 'https://www.multpl.com/s-p-500-pe-ratio',
-          'ndx': 'https://www.multpl.com/nasdaq-100-pe-ratio'},
+         {'spx': ('https://www.multpl.com/s-p-500-pe-ratio', None),
+          'ndx': ('https://www.multpl.com/nasdaq-100-pe-ratio', None)},
          'regex_text'),
     ])
 
@@ -231,7 +235,14 @@ def get_us_valuation():
             if key in out or key not in urls:
                 continue
             try:
-                pe = parse_alpha(urls[key]) if mode == 'alpha' else parse_regex(http_get(urls[key]), mode)
+                if mode == 'alpha':
+                    pe = parse_alpha(urls[key])
+                elif mode == 'raw':
+                    url, pattern = urls[key]
+                    m = re.search(pattern, http_get(url))
+                    pe = float(m.group(1)) if m else None
+                else:
+                    pe = parse_regex(http_get(urls[key][0]), mode)
                 if pe:
                     out[key] = pe
                     print(f'[估值] {key} 从 {name} 解析到 PE={pe}')
