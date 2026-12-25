@@ -7,6 +7,8 @@ on:
     - cron: '*/5 1-3 * * 1-5'
     # 13:00-15:00 交易时段 -> UTC 05:00-07:00
     - cron: '*/5 5-6 * * 1-5'
+    # 15:00-15:50 收盘后（记录两市成交额终值、最新两融） -> UTC 07:00-07:50
+    - cron: '*/10 7 * * 1-5'
   workflow_dispatch:   # 允许手动触发（配好 Secret 后先手动跑一次测试）
 
 permissions:
@@ -31,6 +33,6 @@ jobs:
         run: |
           git config user.name "stock-bot"
           git config user.email "stock-bot@users.noreply.github.com"
-          git add monitor_state.json market_history.json valuation.json
+          git add monitor_state.json market_history.json valuation.json turnover_history.json
           git commit -m "chore: update monitor state [skip ci]" 2>/dev/null || echo "状态无变化"
           git push

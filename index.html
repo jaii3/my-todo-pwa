@@ -227,6 +227,17 @@
         <thead><tr><th>日期</th><th>融资余额</th><th>融资净买</th><th>两融合计</th></tr></thead>
         <tbody id="market-tbody"></tbody>
       </table></div></div>
+
+      <h2><span class="dot"></span>两市成交额（沪深，不含北交所）</h2>
+      <div class="grid">
+        <div class="cell"><div class="k" id="to-date">最新</div><div class="v" id="to-latest">--</div></div>
+        <div class="cell"><div class="k">较前日</div><div class="v flat" id="to-chg">--</div></div>
+        <div class="cell"><div class="k">近 5 日均值</div><div class="v" id="to-avg5">--</div></div>
+      </div>
+      <div class="tbl-wrap" style="margin-top:10px"><div class="tbl-scroll"><table class="mkt">
+        <thead><tr><th>日期</th><th>成交额</th><th>较前日</th></tr></thead>
+        <tbody id="turnover-tbody"></tbody>
+      </table></div></div>
       <p class="tip">历史由云端监控每个交易日自动累积（ GitHub Actions 盘后汇总交易所数据），随时间增长。</p>
     </div>
 
@@ -832,7 +843,39 @@
       'https://raw.githubusercontent.com/jaii3/my-todo-pwa/main/market_history.json',
       'https://cdn.jsdelivr.net/gh/jaii3/my-todo-pwa@main/market_history.json',
     ];
-    let marketCache = null, indexCache = null, usValCache = null;
+    let marketCache = null, indexCache = null, usValCache = null, turnoverCache = null;
+
+    async function fetchTurnoverHistory() {
+      for (const u of ['https://raw.githubusercontent.com/jaii3/my-todo-pwa/main/turnover_history.json',
+                       'https://cdn.jsdelivr.net/gh/jaii3/my-todo-pwa@main/turnover_history.json']) {
+        try { return await (await fetch(u + '?_=' + Date.now())).json(); } catch (e) {}
+      }
+      return [];
+    }
+
+    function renderTurnover(rows) {
+      if (!rows.length) return;
+      const last = rows[rows.length - 1];
+      const prev = rows.length > 1 ? rows[rows.length - 2] : null;
+      $('to-date').textContent = `最新 (${last.date})`;
+      $('to-latest').textContent = fmtYi(last.amount);
+      const chg = prev ? (last.amount / prev.amount - 1) * 100 : null;
+      const el = $('to-chg');
+      el.textContent = chg === null ? '--' : sign(chg) + '%';
+      el.className = 'v ' + (chg === null ? 'flat' : cls(chg));
+      const last5 = rows.slice(-5);
+      $('to-avg5').textContent = fmtYi(last5.reduce((a, b) => a + b.amount, 0) / last5.length);
+      const tb = $('turnover-tbody');
+      tb.innerHTML = '';
+      rows.slice().reverse().forEach((r, i, arr) => {
+        const p = arr[i + 1];
+        const c = p ? (r.amount / p.amount - 1) * 100 : null;
+        const tr = document.createElement('tr');
+        tr.innerHTML = `<td>${r.date}</td><td>${fmtYi(r.amount)}</td>` +
+          `<td class="${c === null ? 'flat' : cls(c)}">${c === null ? '--' : sign(c) + '%'}</td>`;
+        tb.appendChild(tr);
+      });
+    }
 
     async function fetchMarketHistory() {
       for (const url of HISTORY_URLS) {
@@ -845,7 +888,9 @@
       try {
         if (!marketCache || Date.now() - marketCache.t > 1800e3) {
           marketCache = { t: Date.now(), rows: await fetchMarketHistory() };
+          turnoverCache = { t: Date.now(), rows: await fetchTurnoverHistory() };
         }
+        renderTurnover(turnoverCache ? turnoverCache.rows : []);
         const rows = marketCache.rows;
         const tb = $('market-tbody');
         tb.innerHTML = '';

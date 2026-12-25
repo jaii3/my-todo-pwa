@@ -137,6 +137,48 @@ HISTORY_FILE = os.path.join(BASE_DIR, 'market_history.json')
 VALUATION_FILE = os.path.join(BASE_DIR, 'valuation.json')
 
 
+TURNOVER_FILE = os.path.join(BASE_DIR, 'turnover_history.json')
+
+
+def get_turnover(lmt=3):
+    """沪深两市日成交额合计（东财日K的成交额字段，亿元），返回最近一个已完成交易日"""
+    total_by_date = {}
+    for secid in ('1.000001', '0.399001'):
+        url = ('https://push2his.eastmoney.com/api/qt/stock/kline/get?secid={}'
+               '&fields1=f1,f2,f3&fields2=f51,f57&klt=101&fqt=0&lmt={}&end=20500101'
+               .format(secid, lmt))
+        j = json.loads(http_get(url))
+        for row in j['data']['klines']:
+            d, amt = row.split(',')
+            total_by_date[d] = total_by_date.get(d, 0) + float(amt)
+    today = time.strftime('%Y-%m-%d')
+    dates = sorted(total_by_date)
+    target = dates[-1]
+    if target >= today and len(dates) >= 2:
+        target = dates[-2]                  # 今天未收盘，取最近已完成交易日
+    return {'date': target, 'amount': total_by_date[target] / 1e8}
+
+
+def record_turnover():
+    """记录两市成交额到 turnover_history.json（只记已完成交易日）"""
+    t = get_turnover()
+    today = time.strftime('%Y-%m-%d')
+    if t['date'] >= today:
+        print(f"[成交额] {t['date']} 今日尚未收盘，跳过记录")
+        return False
+    try:
+        hist = json.load(open(TURNOVER_FILE, encoding='utf-8'))
+    except Exception:
+        hist = []
+    if not hist or hist[-1].get('date') != t['date']:
+        hist.append({'date': t['date'], 'amount': round(t['amount'], 1)})
+        hist = hist[-120:]
+        with open(TURNOVER_FILE, 'w', encoding='utf-8') as fp:
+            json.dump(hist, fp, ensure_ascii=False)
+        return True
+    return False
+
+
 def get_us_valuation():
     """抓取 multpl.com 的标普500 / 纳斯达克100 PE（Actions 美国节点访问稳定）"""
     out = {}
@@ -316,6 +358,12 @@ def main():
                     state['val:recorded'] = run_day
                 except Exception as e:
                     print(f'[估值] 失败: {e}')
+            # 收盘后记录两市成交额（turnover_history.json）
+            try:
+                if record_turnover():
+                    print('[成交额] 已记录两市成交额')
+            except Exception as e:
+                print(f'[成交额] 失败: {e}')
             save_state(state)
         except KeyboardInterrupt:
             print('已停止')
