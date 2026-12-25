@@ -274,7 +274,10 @@
     <!-- ============ 全球市场（美股/亚太/商品） ============ -->
     <div id="tab-us" hidden>
       <div class="head"><span class="title">全球市场<small id="us-time"></small></span></div>
-      <h2 style="margin-top:4px"><span class="dot"></span>美洲</h2>
+      <h2 style="margin-top:4px"><span class="dot"></span>中国 A 股</h2>
+      <div class="b-cols"><span>名称</span><span>最新价</span><span>涨跌幅</span><span></span></div>
+      <div id="cn-list"></div>
+      <h2><span class="dot"></span>美洲</h2>
       <div class="b-cols"><span>名称</span><span>最新价</span><span>涨跌幅</span><span></span></div>
       <div id="us-list"></div>
       <h2><span class="dot"></span>亚太</h2>
@@ -928,6 +931,12 @@
       { code: 'usINX', label: '标普500' },
       { code: 'usDJI', label: '道琼斯' },
     ];
+    const CN_INDEXES = [
+      { code: 'sh000001', label: '上证指数' },
+      { code: 'sh000300', label: '沪深300' },
+      { code: 'sz399006', label: '创业板指' },
+      { code: 'sh000688', label: '科创50' },
+    ];
     const ASIA_INDEXES = [
       { secid: '100.N225', label: '日经225' },
       { secid: '100.KS11', label: '韩国综合' },
@@ -949,7 +958,7 @@
       try {
         if (!usCache || Date.now() - usCache.t > 10000) {
           const [usRes, asiaRes, oilRes] = await Promise.all([
-            fetch('https://qt.gtimg.cn/q=' + US_INDEXES.map(x => x.code).join(',') + '&_=' + Date.now()),
+            fetch('https://qt.gtimg.cn/q=' + US_INDEXES.concat(CN_INDEXES).map(x => x.code).join(',') + '&_=' + Date.now()),
             fetch('https://push2.eastmoney.com/api/qt/ulist.np/get?secids=' + ASIA_INDEXES.map(x => x.secid).join(',') + '&fltt=2&invt=2&fields=f2,f3,f4,f12,f14&_=' + Date.now()),
             fetch('https://qt.gtimg.cn/q=hf_OIL&_=' + Date.now()),
           ]);
@@ -975,13 +984,23 @@
           usCache = { t: Date.now(), q, asia, oil };
         }
         const c = usCache;
+        let lastTime = '';
+        // 中国 A 股
+        const cnBox = $('cn-list');
+        cnBox.innerHTML = '';
+        CN_INDEXES.forEach(x => {
+          const d = c.q[x.code];
+          if (d) lastTime = d.time;
+          cnBox.appendChild(d
+            ? quoteRow(d.name, x.label, d.price, d.pct, 2)
+            : quoteRow(x.label, '', null, 0, 2));
+        });
         // 美洲
         const usBox = $('us-list');
         usBox.innerHTML = '';
-        let lastTime = '';
         US_INDEXES.forEach(x => {
           const d = c.q[x.code];
-          if (d) lastTime = d.time;
+          if (d && !lastTime) lastTime = d.time;
           usBox.appendChild(d
             ? quoteRow(d.name, x.label, d.price, d.pct, 2)
             : quoteRow(x.label, '', null, 0, 2));
