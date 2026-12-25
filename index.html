@@ -271,12 +271,19 @@
       <p class="tip">沪金期货行情在各免费接口均被限制，上方采用规模最大的黄金ETF（518880）实时报价，紧密跟踪沪金主力。伦敦金为现货黄金（美元/盎司）；黄金9999按伦敦金 × 在岸人民币汇率折算（元/克，约合值，与上金所实盘价略有差异）。</p>
     </div>
 
-    <!-- ============ 美股指数 ============ -->
+    <!-- ============ 全球市场（美股/亚太/商品） ============ -->
     <div id="tab-us" hidden>
-      <div class="head"><span class="title">美股指数<small id="us-time"></small></span></div>
+      <div class="head"><span class="title">全球市场<small id="us-time"></small></span></div>
+      <h2 style="margin-top:4px"><span class="dot"></span>美洲</h2>
       <div class="b-cols"><span>名称</span><span>最新价</span><span>涨跌幅</span><span></span></div>
       <div id="us-list"></div>
-      <p class="tip">美股交易时段（北京时间）：夏令时 21:30-次日 4:00，冬令时 22:30-次日 5:00。收盘后显示最近收盘数据，开盘时段 10 秒刷新。</p>
+      <h2><span class="dot"></span>亚太</h2>
+      <div class="b-cols"><span>名称</span><span>最新价</span><span>涨跌幅</span><span></span></div>
+      <div id="asia-list"></div>
+      <h2><span class="dot"></span>大宗商品</h2>
+      <div class="b-cols"><span>名称</span><span>最新价</span><span>涨跌幅</span><span></span></div>
+      <div id="oil-list"></div>
+      <p class="tip">美股：夏令时 21:30-次日 4:00（冬令时延后 1 小时）；日经/韩国/恒生：白天时段；原油近乎 24 小时。均为最近成交价，10 秒刷新。</p>
     </div>
   </div>
 
@@ -287,7 +294,7 @@
     <button class="tab" data-tab="index"><span class="ico">📊</span><span>市盈率</span></button>
     <button class="tab" data-tab="bond"><span class="ico">🏛️</span><span>债市</span></button>
     <button class="tab" data-tab="gold"><span class="ico">🥇</span><span>沪金</span></button>
-    <button class="tab" data-tab="us"><span class="ico">🇺🇸</span><span>美股</span></button>
+    <button class="tab" data-tab="us"><span class="ico">🌏</span><span>全球</span></button>
   </div></nav>
 
   <!-- 添加股票弹窗 -->
@@ -914,45 +921,87 @@
       } catch (e) {}
     }
 
-    // ================= 美股指数 =================
+    // ================= 全球市场（美股=腾讯 / 亚太=东财 / 原油=腾讯hf） =================
     const US_INDEXES = [
       { code: 'usIXIC', label: '纳斯达克综合' },
       { code: 'usNDX', label: '纳斯达克100' },
       { code: 'usINX', label: '标普500' },
       { code: 'usDJI', label: '道琼斯' },
     ];
+    const ASIA_INDEXES = [
+      { secid: '100.N225', label: '日经225' },
+      { secid: '100.KS11', label: '韩国综合' },
+      { secid: '100.HSI', label: '恒生指数' },
+    ];
     let usCache = null;
+
+    function quoteRow(name, sub, price, pct, digits) {
+      const row = document.createElement('div');
+      row.className = 'b-row';
+      const p = (price === null || price === undefined || isNaN(price));
+      row.innerHTML = `<div><div class="s-name">${name}</div><div class="s-code">${sub}</div></div>
+        <div class="s-price ${p ? 'flat' : cls(pct)}">${p ? '--' : price.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits })}</div>
+        <div class="s-pct ${p ? 'flat' : cls(pct)}">${p ? '--' : sign(pct) + '%'}</div><span></span>`;
+      return row;
+    }
 
     async function renderUsTab() {
       try {
         if (!usCache || Date.now() - usCache.t > 10000) {
-          const res = await fetch('https://qt.gtimg.cn/q=' + US_INDEXES.map(x => x.code).join(',') + '&_=' + Date.now());
-          const text = new TextDecoder('gbk').decode(await res.arrayBuffer());
+          const [usRes, asiaRes, oilRes] = await Promise.all([
+            fetch('https://qt.gtimg.cn/q=' + US_INDEXES.map(x => x.code).join(',') + '&_=' + Date.now()),
+            fetch('https://push2.eastmoney.com/api/qt/ulist.np/get?secids=' + ASIA_INDEXES.map(x => x.secid).join(',') + '&fltt=2&invt=2&fields=f2,f3,f4,f12,f14&_=' + Date.now()),
+            fetch('https://qt.gtimg.cn/q=hf_OIL&_=' + Date.now()),
+          ]);
+          const usText = new TextDecoder('gbk').decode(await usRes.arrayBuffer());
           const q = {};
-          for (const m of text.matchAll(/v_(\w+)="([^"]*)"/g)) {
+          for (const m of usText.matchAll(/v_(\w+)="([^"]*)"/g)) {
             const f = m[2].split('~');
             if (f.length < 33 || !f[1]) continue;
             q[m[1]] = { name: f[1], price: +f[3], chg: +f[31], pct: +f[32], time: f[30] };
           }
-          usCache = { t: Date.now(), q };
+          const asia = {};
+          const aj = await asiaRes.json();
+          if (aj.data && aj.data.diff) {
+            aj.data.diff.forEach(d => { asia[d.f12] = { name: d.f14, price: d.f2, pct: d.f3 }; });
+          }
+          const oilText = new TextDecoder('gbk').decode(await oilRes.arrayBuffer());
+          const om = oilText.match(/v_hf_OIL="([^"]*)"/);
+          let oil = null;
+          if (om) {
+            const h = om[1].split(',');
+            oil = { name: h[14] || '布伦特原油', price: parseFloat(h[0]), pct: parseFloat(h[1]) };
+          }
+          usCache = { t: Date.now(), q, asia, oil };
         }
-        const box = $('us-list');
-        box.innerHTML = '';
+        const c = usCache;
+        // 美洲
+        const usBox = $('us-list');
+        usBox.innerHTML = '';
         let lastTime = '';
         US_INDEXES.forEach(x => {
-          const d = usCache.q[x.code];
-          const row = document.createElement('div');
-          row.className = 'b-row';
-          if (!d) {
-            row.innerHTML = `<div class="s-name">${x.label}</div><div class="s-price flat">--</div><div class="s-pct flat">--</div><span></span>`;
-          } else {
-            lastTime = d.time;
-            row.innerHTML = `<div><div class="s-name">${d.name}</div><div class="s-code">${x.label}</div></div>
-              <div class="s-price ${cls(d.chg)}">${d.price.toLocaleString('en-US', { minimumFractionDigits: 2 })}</div>
-              <div class="s-pct ${cls(d.chg)}">${sign(d.pct)}%</div><span></span>`;
-          }
-          box.appendChild(row);
+          const d = c.q[x.code];
+          if (d) lastTime = d.time;
+          usBox.appendChild(d
+            ? quoteRow(d.name, x.label, d.price, d.pct, 2)
+            : quoteRow(x.label, '', null, 0, 2));
         });
+        // 亚太
+        const asiaBox = $('asia-list');
+        asiaBox.innerHTML = '';
+        ASIA_INDEXES.forEach(x => {
+          const code = x.secid.split('.')[1];
+          const d = c.asia[code];
+          asiaBox.appendChild(d
+            ? quoteRow(d.name, x.label, d.price, d.pct, 2)
+            : quoteRow(x.label, '', null, 0, 2));
+        });
+        // 大宗商品
+        const oilBox = $('oil-list');
+        oilBox.innerHTML = '';
+        oilBox.appendChild(c.oil
+          ? quoteRow(c.oil.name, '美元/桶', c.oil.price, c.oil.pct, 2)
+          : quoteRow('布伦特原油', '美元/桶', null, 0, 2));
         $('us-time').textContent = lastTime || '';
       } catch (e) {}
     }
