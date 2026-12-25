@@ -182,37 +182,59 @@ def record_turnover():
 
 
 def get_us_valuation():
-    """抓取美股指数 PE。multpl/macrotrends 屏蔽数据中心 IP，优先 stockanalysis，
-    其余源按可用性兜底；东财的数据中心接口在 Actions 上稳定，但不含美股 PE。"""
-    sources = [
+    """抓取美股指数 PE。各免费源对数据中心 IP 的封锁情况不一，按可用性逐个尝试。
+    若配置了 Alpha Vantage 免费 key（仓库 Secret: ALPHA_KEY），最优先使用。"""
+    sources = []
+    alpha_key = os.environ.get('ALPHA_KEY', '').strip()
+    if alpha_key:
+        sources.append(('alphavantage',
+                        {'spx': 'SPY', 'ndx': 'QQQ'},
+                        'alpha'))
+    sources.extend([
         ('stockanalysis',
          {'spx': 'https://stockanalysis.com/index/spx/',
           'ndx': 'https://stockanalysis.com/index/ndx/'},
-         lambda html, key: (
-             re.search(r'"peRatio"\s*:\s*"?([0-9]+\.[0-9]+)', html)
-             or re.search(r'PE Ratio[^0-9]{0,40}([0-9]+\.[0-9]+)', re.sub(r'<[^>]+>', ' ', html), re.I)
-         )),
+         'regex_json'),
+        ('siblis',
+         {'spx': 'https://siblisresearch.com/data/sp-500-earnings/'},
+         'regex_text'),
         ('macrotrends',
          {'spx': 'https://macrotrends.net/stocks/charts/SPY/spdr-sp-500-etf-trust/pe-ratio',
           'ndx': 'https://macrotrends.net/stocks/charts/QQQ/invesco-qqq/pe-ratio'},
-         lambda html, key: re.search(r'PE Ratio[^0-9]{0,60}([0-9]+\.[0-9]+)',
-                                     re.sub(r'<[^>]+>', ' ', html), re.I)),
+         'regex_text'),
         ('multpl',
          {'spx': 'https://www.multpl.com/s-p-500-pe-ratio',
           'ndx': 'https://www.multpl.com/nasdaq-100-pe-ratio'},
-         lambda html, key: re.search(r'PE Ratio[^0-9]{0,60}([0-9]+\.[0-9]+)',
-                                     re.sub(r'<[^>]+>', ' ', html), re.I)),
-    ]
+         'regex_text'),
+    ])
+
+    def parse_alpha(symbol):
+        url = ('https://www.alphavantage.co/query?function=OVERVIEW&symbol={}&apikey={}'
+               .format(symbol, alpha_key))
+        j = json.loads(http_get(url))
+        pe = j.get('PERatio')
+        return float(pe) if pe not in (None, '', 'None') else None
+
+    def parse_regex(html, mode):
+        if mode == 'regex_json':
+            m = (re.search(r'"peRatio"\s*:\s*"?([0-9]+\.[0-9]+)', html)
+                 or re.search(r'PE Ratio[^0-9]{0,40}([0-9]+\.[0-9]+)',
+                              re.sub(r'<[^>]+>', ' ', html), re.I))
+        else:
+            m = re.search(r'P/?E Ratio[^0-9]{0,60}([0-9]+\.[0-9]+)',
+                          re.sub(r'<[^>]+>', ' ', html), re.I)
+        return float(m.group(1)) if m else None
+
     out = {}
     for key in ('spx', 'ndx'):
-        for name, urls, parse in sources:
-            if key in out:
-                break
+        for name, urls, mode in sources:
+            if key in out or key not in urls:
+                continue
             try:
-                m = parse(http_get(urls[key]), key)
-                if m:
-                    out[key] = float(m.group(1))
-                    print(f'[估值] {key} 从 {name} 解析到 PE={out[key]}')
+                pe = parse_alpha(urls[key]) if mode == 'alpha' else parse_regex(http_get(urls[key]), mode)
+                if pe:
+                    out[key] = pe
+                    print(f'[估值] {key} 从 {name} 解析到 PE={pe}')
                     break
                 print(f'[估值] {key} {name} 未能解析')
             except Exception as e:

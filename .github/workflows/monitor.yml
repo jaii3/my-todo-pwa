@@ -27,6 +27,7 @@ jobs:
       - name: 行情检查 + 触发微信推送
         env:
           SCTKEY: ${{ secrets.SCTKEY }}
+          ALPHA_KEY: ${{ secrets.ALPHA_KEY }}
         run: python monitor.py --once
 
       - name: 保存提醒状态（防止条件持续成立时重复推送）
