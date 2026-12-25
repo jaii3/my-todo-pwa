@@ -373,12 +373,14 @@ def main():
                     state['mkt:recorded'] = run_day
                 except Exception as e:
                     print(f'[两融] 全市场汇总失败: {e}')
-            # 每天更新一次美股指数估值（valuation.json，页面估值页用）
+            # 每天更新美股指数估值（valuation.json，页面估值页用）；失败不标记，下个运行重试
             if state.get('val:recorded') != run_day:
                 try:
                     if record_valuation():
                         print('[估值] 已更新标普500/纳斯达克100 PE')
-                    state['val:recorded'] = run_day
+                        state['val:recorded'] = run_day
+                    else:
+                        print('[估值] 今日暂未获取到数据，下个运行重试')
                 except Exception as e:
                     print(f'[估值] 失败: {e}')
             # 收盘后记录两市成交额（turnover_history.json）
