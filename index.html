@@ -77,6 +77,10 @@
     .s-pct { font-size:13px; font-weight:600; }
     .s-spd { font-size:12px; }
     .s-net { font-size:12px; font-weight:600; }
+    /* 常驻现金管理位（511880 银华日利） */
+    .cash-row { border-color:rgba(240,180,40,.35); background:rgba(240,180,40,.06); }
+    .cash-tag { display:inline-block; font-size:10px; color:#f0b428; border:1px solid rgba(240,180,40,.5);
+                border-radius:4px; padding:0 4px; margin-left:6px; vertical-align:1px; }
     .b-row { display:grid; grid-template-columns:1fr 80px 76px 10px; gap:4px; align-items:center;
              background:var(--card); border:1px solid var(--border); border-radius:12px;
              padding:10px 12px; margin-bottom:8px; }
@@ -428,7 +432,9 @@
     const klineUrl = code => `https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=${code},day,,,40,qfq`;
 
     async function fetchQuotes() {
-      const res = await fetch(`${QUOTE_BASE}${watchlist.join(',')}&_=${Date.now()}`);
+      // 常驻现金管理位：511880 不在自选股里时随请求附带
+      const codes = watchlist.includes('sh511880') ? watchlist : watchlist.concat(['sh511880']);
+      const res = await fetch(`${QUOTE_BASE}${codes.join(',')}&_=${Date.now()}`);
       const text = new TextDecoder('gbk').decode(await res.arrayBuffer());
       quotes = {};
       for (const m of text.matchAll(/v_(\w+)="([^"]*)"/g)) {
@@ -508,9 +514,23 @@
       box.innerHTML = '';
       const arr = watchlist.map(c => ({ c, q: quotes[c] })).filter(x => x.q);
       arr.sort((a, b) => b.q.pct - a.q.pct);          // 按涨幅排序
-      if (!arr.length) {
+      if (!arr.length && !quotes['sh511880']) {
         box.innerHTML = '<div class="empty-tip">暂无数据，点右上角「＋ 添加」股票</div>';
         return;
+      }
+      // 常驻现金管理位（置顶，不参与排序和删除）
+      const cash = quotes['sh511880'];
+      if (cash && !watchlist.includes('sh511880')) {
+        const row = document.createElement('div');
+        row.className = 's-row cash-row';
+        row.innerHTML = `
+          <div><div class="s-name">💰 ${cash.name}<span class="cash-tag">现金管理</span></div>
+          <div class="s-code">今年 +${(cash.price - 100).toFixed(2)}%（净值年初归一）</div></div>
+          <div class="s-price ${cls(cash.chg)}">${cash.price.toFixed(3)}</div>
+          <div class="s-pct ${cls(cash.chg)}">${sign(cash.pct)}%</div>
+          <div class="s-net flat">--</div>`;
+        row.addEventListener('click', () => openDetail('sh511880'));
+        box.appendChild(row);
       }
       arr.forEach(({ c, q }) => {
         const sp = speedOf(c);
