@@ -260,6 +260,13 @@
         <div class="pe-line"><span>纳斯达克100 · PE</span><b id="pe-ndx">--</b></div>
         <div class="pe-time" id="pe-us-time">数据每日更新一次</div>
       </div>
+      <div class="pe-card" style="margin-top:12px;padding:14px 16px">
+        <div class="pe-line"><span>上证指数 · 月线 MACD</span><b id="mc-status" style="font-size:16px">--</b></div>
+        <div class="pe-line"><span>最近信号</span><b id="mc-last" style="font-size:15px">--</b></div>
+        <div class="pe-line"><span>DIF / DEA / MACD</span><b id="mc-values" style="font-size:15px">--</b></div>
+        <div class="pe-time" id="mc-time"></div>
+        <div class="pe-time" style="margin-top:4px">💡 月线金叉（DIF 上穿 DEA）为长线看多信号，死叉为长线离场信号；月线级别信号极少，一旦出现参考意义大</div>
+      </div>
       <p class="tip">市盈率 = 成分股总市值 / 归母净利润（TTM）。沪深300 为实时行情自带估值；美股指数估值数据源为 multpl.com（每日盘后由云端更新，随交易所财报季变化）。粗略参考：沪深300 &lt;12 偏低 / &gt;16 偏高；标普500 ~15-25 区间波动；纳指100 通常高于标普（仅为经验区间，不构成投资建议）。</p>
     </div>
 
@@ -1083,9 +1090,76 @@
           ? `数据日期 ${v.spx.date}（每日更新）`
           : '数据今日盘后自动生成（云端每日更新一次）';
       } catch (e) {}
+      renderMonthlyMACD();
     }
 
-    // ================= 沪金（518880 + 伦敦金 + 黄金9999折算） =================
+    // ================= 上证指数 月线 MACD 金叉/死叉 =================
+    function calcMACD(closes) {
+      const ema = (arr, n) => {
+        const k = 2 / (n + 1);
+        let e = arr[0];
+        const out = [e];
+        for (let i = 1; i < arr.length; i++) { e = arr[i] * k + e * (1 - k); out.push(e); }
+        return out;
+      };
+      const e12 = ema(closes, 12), e26 = ema(closes, 26);
+      const dif = closes.map((_, i) => e12[i] - e26[i]);
+      const dea = ema(dif, 9);
+      return { dif, dea, macd: dif.map((d, i) => 2 * (d - dea[i])) };
+    }
+
+    async function renderMonthlyMACD() {
+      try {
+        const KEY = 'sse_monthly_macd';
+        let rows = null;
+        const cached = readLocalCache(KEY);
+        if (cached && Date.now() - cached.t < 21600e3) rows = cached.data;   // 月线6小时缓存足够
+        if (!rows) {
+          const res = await fetch('https://push2his.eastmoney.com/api/qt/stock/kline/get?secid=1.000001&fields1=f1,f2,f3&fields2=f51,f53&klt=103&fqt=0&lmt=500&end=20500101');
+          const j = await res.json();
+          rows = j.data.klines.map(r => r.split(','));
+          writeLocalCache(KEY, rows);
+        }
+        const dates = rows.map(r => r[0]);
+        const closes = rows.map(r => +r[1]);
+        const { dif, dea, macd } = calcMACD(closes);
+        const n = closes.length;
+        const curDif = dif[n - 1], curDea = dea[n - 1];
+        // 找最近一次交叉
+        let crossIdx = -1, crossType = '';
+        for (let i = n - 1; i > 0; i--) {
+          const a = dif[i - 1] - dea[i - 1], b = dif[i] - dea[i];
+          if ((a < 0 && b >= 0) || (a > 0 && b <= 0)) { crossIdx = i; crossType = b > 0 ? '金叉' : '死叉'; break; }
+        }
+        const curMonth = dates[n - 1].slice(0, 7);
+        const thisMonthCross = crossIdx === n - 1;
+        const statusEl = $('mc-status');
+        if (thisMonthCross) {
+          statusEl.textContent = `本月${crossType} 🔔`;
+          statusEl.className = crossType === '金叉' ? 'up' : 'down';
+          statusEl.style.cssText = 'font-size:16px';
+        } else {
+          const bull = curDif > curDea;
+          statusEl.textContent = bull ? '金叉状态（多头）' : '死叉状态（空头）';
+          statusEl.className = bull ? 'up' : 'down';
+          statusEl.style.cssText = 'font-size:16px';
+        }
+        if (crossIdx > 0) {
+          const monthsAgo = n - 1 - crossIdx;
+          $('mc-last').textContent = `${dates[crossIdx].slice(0, 7)} ${crossType}（${monthsAgo} 个月前）`;
+          $('mc-last').className = crossType === '金叉' ? 'up' : 'down';
+          $('mc-last').style.cssText = 'font-size:15px';
+        } else {
+          $('mc-last').textContent = '近 500 个月无交叉';
+        }
+        $('mc-values').textContent = `${curDif.toFixed(2)} / ${curDea.toFixed(2)} / ${(2 * (curDif - curDea)).toFixed(2)}`;
+        $('mc-values').className = curDif > curDea ? 'up' : 'down';
+        $('mc-values').style.cssText = 'font-size:15px';
+        $('mc-time').textContent = `数据截至 ${curMonth}（月线，随收盘更新）`;
+      } catch (e) {}
+    }
+
+
     let goldCache = null;
     const OZ_PER_GRAM = 31.1034768;
 
