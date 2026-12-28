@@ -279,7 +279,7 @@
         <div class="cell"><div class="k">日变化</div><div class="v flat" id="bond-yield-chg">--</div></div>
         <div class="cell"><div class="k">数据日期</div><div class="v" id="bond-yield-d">--</div></div>
       </div>
-      <h2><span class="dot"></span>债券ETF（10 秒刷新）</h2>
+      <h2><span class="dot"></span>债券ETF（10 秒刷新 · 点击查看历史）</h2>
       <div class="b-cols"><span>名称</span><span>最新价</span><span>涨跌幅</span><span></span></div>
       <div id="bond-list"></div>
       <p class="tip">十年国债/国债：利率债走势；信用债：企业信用债走势；城投债：地方政府融资平台债券走势。均以代表性 ETF 衡量，红涨绿跌（债价）。收益率上行（绿色）代表债价下跌。</p>
@@ -333,6 +333,20 @@
     <button class="tab" data-tab="gold"><span class="ico">🥇</span><span>沪金</span></button>
     <button class="tab" data-tab="us"><span class="ico">🌏</span><span>全球</span></button>
   </div></nav>
+
+  <!-- 债券ETF历史数据弹窗 -->
+  <div class="panel hidden" id="panel-history">
+    <div class="panel-card">
+      <h3 id="hist-title">历史数据</h3>
+      <div class="tbl-wrap"><div class="tbl-scroll" style="max-height:52vh"><table class="mkt">
+        <thead><tr><th>日期</th><th>收盘</th><th>涨跌幅</th></tr></thead>
+        <tbody id="hist-tbody"></tbody>
+      </table></div></div>
+      <div class="panel-actions">
+        <button class="btn plain" id="hist-close">关闭</button>
+      </div>
+    </div>
+  </div>
 
   <!-- 添加股票弹窗 -->
   <div class="panel hidden" id="panel-add">
@@ -867,7 +881,36 @@
       if (detailCode) renderMargin(); else renderList();
     }
 
-    // ================= 底部导航 & 数据中心 =================
+    // ================= 债券ETF 历史数据 =================
+    let histCache = {};
+
+    async function openHistory(code, name) {
+      $('hist-title').textContent = (name || code) + ' · 近 30 个交易日';
+      $('panel-history').classList.remove('hidden');
+      $('hist-tbody').innerHTML = '<tr><td colspan="3" style="text-align:center;color:var(--dim)">加载中…</td></tr>';
+      try {
+        const cached = histCache[code];
+        if (!cached || Date.now() - cached.t > 600e3) {
+          const secid = (code.startsWith('sh') ? '1.' : '0.') + code.slice(2);
+          const res = await fetch(`https://push2his.eastmoney.com/api/qt/stock/kline/get?secid=${secid}&fields1=f1,f2,f3&fields2=f51,f53,f59&klt=101&fqt=1&lmt=30&end=20500101`);
+          const j = await res.json();
+          histCache[code] = { t: Date.now(), rows: j.data.klines.map(r => r.split(',')) };
+        }
+        const tb = $('hist-tbody');
+        tb.innerHTML = '';
+        histCache[code].rows.slice().reverse().forEach(([d, close, pct]) => {
+          const p = parseFloat(pct);
+          const tr = document.createElement('tr');
+          tr.innerHTML = `<td>${d}</td><td>${(+close).toFixed(3)}</td>` +
+            `<td class="${cls(p)}">${sign(p)}%</td>`;
+          tb.appendChild(tr);
+        });
+      } catch (e) {
+        $('hist-tbody').innerHTML = '<tr><td colspan="3" style="text-align:center;color:var(--dim)">加载失败，请稍后重试</td></tr>';
+      }
+    }
+
+
     const HISTORY_URLS = [
       'https://raw.githubusercontent.com/jaii3/my-todo-pwa/main/market_history.json',
       'https://cdn.jsdelivr.net/gh/jaii3/my-todo-pwa@main/market_history.json',
@@ -1186,12 +1229,14 @@
           const d = bondCache.q[b.code];
           const row = document.createElement('div');
           row.className = 'b-row';
+          row.style.cursor = 'pointer';
           if (!d) {
             row.innerHTML = `<div class="s-name">${b.label}</div><div class="s-price flat">--</div><div class="s-pct flat">--</div><span></span>`;
           } else {
             row.innerHTML = `<div><div class="s-name">${d.name}</div><div class="s-code">${b.code.toUpperCase()}</div></div>
               <div class="s-price ${cls(d.chg)}">${d.price.toFixed(3)}</div>
               <div class="s-pct ${cls(d.chg)}">${sign(d.pct)}%</div><span></span>`;
+            row.addEventListener('click', () => openHistory(b.code, d.name));
           }
           box.appendChild(row);
         });
@@ -1295,6 +1340,7 @@
     });
     $('open-add').addEventListener('click', () => { $('panel-add').classList.remove('hidden'); $('add-code').focus(); });
     document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () => switchTab(t.dataset.tab)));
+    $('hist-close').addEventListener('click', () => $('panel-history').classList.add('hidden'));
     $('btn-add-close').addEventListener('click', () => $('panel-add').classList.add('hidden'));
     $('btn-add').addEventListener('click', () => addStock($('add-code').value));
     $('add-code').addEventListener('keydown', e => { if (e.key === 'Enter') addStock($('add-code').value); });
