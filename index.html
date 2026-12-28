@@ -185,6 +185,7 @@
         <button class="back" id="btn-back">‹ 返回</button>
         <span class="d-name" id="s-name">--</span>
         <span class="d-code" id="s-code">--</span>
+        <button class="hbtn" id="btn-hist" style="margin-left:8px">📅 历史</button>
         <span class="d-time" id="s-time">--:--:--</span>
       </div>
       <div class="price-now">
@@ -884,7 +885,8 @@
     // ================= 债券ETF 历史数据 =================
     let histCache = {};
 
-    async function openHistory(code, name) {
+    async function openHistory(code, name, digits) {
+      if (digits === undefined) digits = 3;     // 债券ETF默认3位；股票传2位
       $('hist-title').textContent = (name || code) + ' · 近 30 个交易日';
       $('panel-history').classList.remove('hidden');
       $('hist-tbody').innerHTML = '<tr><td colspan="3" style="text-align:center;color:var(--dim)">加载中…</td></tr>';
@@ -901,7 +903,7 @@
         histCache[code].rows.slice().reverse().forEach(([d, close, pct]) => {
           const p = parseFloat(pct);
           const tr = document.createElement('tr');
-          tr.innerHTML = `<td>${d}</td><td>${(+close).toFixed(3)}</td>` +
+          tr.innerHTML = `<td>${d}</td><td>${(+close).toFixed(digits)}</td>` +
             `<td class="${cls(p)}">${sign(p)}%</td>`;
           tb.appendChild(tr);
         });
@@ -1322,6 +1324,11 @@
 
     // ================= 事件绑定 =================
     $('btn-back').addEventListener('click', closeDetail);
+    $('btn-hist').addEventListener('click', () => {
+      if (!detailCode) return;
+      const q = quotes[detailCode];
+      openHistory(detailCode, q ? q.name : detailCode.toUpperCase(), 2);
+    });
     $('open-panel').addEventListener('click', () => { fillForm(); refreshPermState(); $('panel').classList.remove('hidden'); });
     $('cfg-close').addEventListener('click', () => $('panel').classList.add('hidden'));
     $('cfg-save').addEventListener('click', saveCfg);
