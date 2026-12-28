@@ -881,26 +881,7 @@
       if (detailCode) renderMargin(); else renderList();
     }
 
-    // ================= 仓库 JSON 通用抓取（国内 CDN 优先 + 超时快速失败） =================
-    async function fetchRepoJson(path, timeoutMs = 6000) {
-      // jsDelivr 在国内有节点远快于 raw.githubusercontent；任一超时/失败自动降级
-      const urls = [
-        `https://cdn.jsdelivr.net/gh/jaii3/my-todo-pwa@main/${path}`,
-        `https://raw.githubusercontent.com/jaii3/my-todo-pwa/main/${path}`,
-      ];
-      for (const u of urls) {
-        try {
-          const ctl = new AbortController();
-          const timer = setTimeout(() => ctl.abort(), timeoutMs);
-          const r = await fetch(u + '?_=' + Date.now(), { signal: ctl.signal });
-          clearTimeout(timer);
-          if (r.ok) return await r.json();
-        } catch (e) {}
-      }
-      return [];
-    }
-
-
+    // ================= 债券ETF 历史数据 =================
     let histCache = {};
 
     async function openHistory(code, name) {
@@ -930,10 +911,18 @@
     }
 
 
+    const HISTORY_URLS = [
+      'https://raw.githubusercontent.com/jaii3/my-todo-pwa/main/market_history.json',
+      'https://cdn.jsdelivr.net/gh/jaii3/my-todo-pwa@main/market_history.json',
+    ];
     let marketCache = null, indexCache = null, usValCache = null, turnoverCache = null;
 
     async function fetchTurnoverHistory() {
-      return fetchRepoJson('turnover_history.json');
+      for (const u of ['https://raw.githubusercontent.com/jaii3/my-todo-pwa/main/turnover_history.json',
+                       'https://cdn.jsdelivr.net/gh/jaii3/my-todo-pwa@main/turnover_history.json']) {
+        try { return await (await fetch(u + '?_=' + Date.now())).json(); } catch (e) {}
+      }
+      return [];
     }
 
     function renderTurnover(rows) {
@@ -961,16 +950,17 @@
     }
 
     async function fetchMarketHistory() {
-      return fetchRepoJson('market_history.json');
+      for (const url of HISTORY_URLS) {
+        try { return await (await fetch(url + '?_=' + Date.now())).json(); } catch (e) {}
+      }
+      return [];
     }
 
     async function renderMarketTab() {
       try {
         if (!marketCache || Date.now() - marketCache.t > 1800e3) {
-          // 两融 + 成交额 并行抓取，避免串行等待
-          const [mkRows, toRows] = await Promise.all([fetchMarketHistory(), fetchTurnoverHistory()]);
-          marketCache = { t: Date.now(), rows: mkRows };
-          turnoverCache = { t: Date.now(), rows: toRows };
+          marketCache = { t: Date.now(), rows: await fetchMarketHistory() };
+          turnoverCache = { t: Date.now(), rows: await fetchTurnoverHistory() };
         }
         renderTurnover(turnoverCache ? turnoverCache.rows : []);
         const rows = marketCache.rows;
@@ -1015,7 +1005,11 @@
       // 标普500 / 纳斯达克100 PE（云端每日更新）
       try {
         if (!usValCache || Date.now() - usValCache.t > 1800e3) {
-          const v = await fetchRepoJson('valuation.json');
+          let v = {};
+          for (const u of ['https://raw.githubusercontent.com/jaii3/my-todo-pwa/main/valuation.json',
+                           'https://cdn.jsdelivr.net/gh/jaii3/my-todo-pwa@main/valuation.json']) {
+            try { v = await (await fetch(u + '?_=' + Date.now())).json(); break; } catch (e) {}
+          }
           usValCache = { t: Date.now(), v };
         }
         const v = usValCache.v || {};
@@ -1354,10 +1348,6 @@
     // ================= 启动 =================
     (async () => {
       marginTick();                                   // 预加载两融数据（不阻塞）
-      // 后台预取数据中心的历史 JSON，切到对应标签时即刻显示
-      fetchMarketHistory().then(rows => { marketCache = { t: Date.now(), rows }; });
-      fetchTurnoverHistory().then(rows => { turnoverCache = { t: Date.now(), rows }; });
-      fetchRepoJson('valuation.json').then(v => { usValCache = { t: Date.now(), v }; });
       await tick();
       setInterval(klineTick, KLINE_REFRESH_MS);
       setInterval(marginTick, 1800000);               // 两融数据 30 分钟同步
