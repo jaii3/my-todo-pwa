@@ -265,6 +265,15 @@
     <!-- ============ 债市（国债/信用债/城投债 + 10Y收益率） ============ -->
     <div id="tab-bond" hidden>
       <div class="head"><span class="title">债市<small id="bond-yield-date"></small></span></div>
+      <div class="pe-card" style="margin-top:0;padding:16px">
+        <div style="display:flex;align-items:baseline;gap:10px">
+          <div class="pe-value flat" id="repo-rate" style="font-size:42px">--</div>
+          <div class="pe-sub flat" id="repo-chg"></div>
+        </div>
+        <div class="pe-label">GC001 国债逆回购（1 天期）· 年化利率 %</div>
+        <div class="pe-time" id="repo-time"></div>
+        <div class="pe-time" style="margin-top:4px">💡 周四做 1 天期享 3 天利息；利率高于 ~1.5% 即优于银华日利（货基 ~1.1%），月末/季末常冲高至 3%+</div>
+      </div>
       <div class="grid">
         <div class="cell"><div class="k">中债国债10年收益率</div><div class="v" id="bond-yield">--</div></div>
         <div class="cell"><div class="k">日变化</div><div class="v flat" id="bond-yield-chg">--</div></div>
@@ -1151,7 +1160,7 @@
       // 债券ETF行情（10秒缓存）
       try {
         if (!bondCache || Date.now() - bondCache.t > 10000) {
-          const res = await fetch('https://qt.gtimg.cn/q=' + BONDS.map(b => b.code).join(',') + '&_=' + Date.now());
+          const res = await fetch('https://qt.gtimg.cn/q=' + BONDS.map(b => b.code).concat(['sh204001']).join(',') + '&_=' + Date.now());
           const text = new TextDecoder('gbk').decode(await res.arrayBuffer());
           const q = {};
           for (const m of text.matchAll(/v_(\w+)="([^"]*)"/g)) {
@@ -1160,6 +1169,16 @@
             q[m[1]] = { name: f[1], price: +f[3], chg: +f[31], pct: +f[32] };
           }
           bondCache = { t: Date.now(), q };
+        }
+        // GC001 国债逆回购
+        const repo = bondCache.q['sh204001'];
+        if (repo) {
+          $('repo-rate').textContent = repo.price.toFixed(3);
+          $('repo-rate').className = 'pe-value ' + cls(repo.chg);
+          $('repo-chg').textContent = (repo.chg > 0 ? '+' : '') + repo.chg.toFixed(3);
+          $('repo-chg').className = 'pe-sub ' + cls(repo.chg);
+          const t = repo.time || '';
+          $('repo-time').textContent = t.length >= 12 ? '更新于 ' + t.slice(8, 10) + ':' + t.slice(10, 12) + ':' + t.slice(12, 14) : '';
         }
         const box = $('bond-list');
         box.innerHTML = '';
