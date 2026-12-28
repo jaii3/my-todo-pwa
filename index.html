@@ -831,12 +831,17 @@
     let marginCache = {};          // code -> {t, row}
 
     async function fetchMargin(code) {
+      // 本地缓存优先（1小时），重复查看秒开
+      const cached = readLocalCache('margin_' + code);
+      if (cached && Date.now() - cached.t < 3600e3) return cached.data;
       const sc = code.replace(/^(sh|sz|bj)/, '');
       const url = `https://datacenter-web.eastmoney.com/api/data/v1/get?reportName=RPTA_WEB_RZRQ_GGMX&columns=ALL&filter=(SCODE%3D%22${sc}%22)&pageNumber=1&pageSize=1&sortTypes=-1&sortColumns=DATE&source=WEB&client=WEB`;
       const res = await fetch(url);
       const json = await res.json();
       if (!json.success || !json.result || !json.result.data || !json.result.data.length) throw new Error('no margin data');
-      return json.result.data[0];
+      const row = json.result.data[0];
+      writeLocalCache('margin_' + code, row);
+      return row;
     }
 
     function fmtYi(v) {
@@ -913,18 +918,80 @@
     }
 
 
-    const HISTORY_URLS = [
-      'https://raw.githubusercontent.com/jaii3/my-todo-pwa/main/market_history.json',
-      'https://cdn.jsdelivr.net/gh/jaii3/my-todo-pwa@main/market_history.json',
-    ];
     let marketCache = null, indexCache = null, usValCache = null, turnoverCache = null;
 
-    async function fetchTurnoverHistory() {
-      for (const u of ['https://raw.githubusercontent.com/jaii3/my-todo-pwa/main/turnover_history.json',
-                       'https://cdn.jsdelivr.net/gh/jaii3/my-todo-pwa@main/turnover_history.json']) {
-        try { return await (await fetch(u + '?_=' + Date.now())).json(); } catch (e) {}
+    // ================= 本地缓存层（历史数据秒开 + 超 10MB 提醒清理） =================
+    const LOCAL_TTL = 1800e3;                    // 内存/本地缓存有效期 30 分钟
+    let cacheWarned = false;
+
+    function readLocalCache(key) {
+      try {
+        const v = JSON.parse(localStorage.getItem('rc:' + key));
+        return (v && typeof v === 'object' && 't' in v) ? v : null;
+      } catch (e) { return null; }
+    }
+
+    function cacheUsageBytes() {
+      let total = 0;
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && k.startsWith('rc:')) total += (localStorage.getItem(k) || '').length * 2;
       }
-      return [];
+      return total;
+    }
+
+    function clearRepoCache() {
+      const keys = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && k.startsWith('rc:')) keys.push(k);
+      }
+      keys.forEach(k => localStorage.removeItem(k));
+    }
+
+    function writeLocalCache(key, data) {
+      try {
+        localStorage.setItem('rc:' + key, JSON.stringify({ t: Date.now(), data }));
+        if (!cacheWarned && cacheUsageBytes() > 10 * 1024 * 1024) {
+          cacheWarned = true;
+          setTimeout(() => {
+            if (confirm('本地历史数据缓存已超过 10MB，是否清理？\n清理后会重新从网络加载；自选股和提醒设置不受影响。')) {
+              clearRepoCache();
+              marketCache = turnoverCache = usValCache = null;
+              banner('缓存已清理，下次打开将从网络重新加载');
+            }
+          }, 800);
+        }
+      } catch (e) {}
+    }
+
+    // 抓取仓库 JSON：本地缓存优先 → jsDelivr（国内快）→ GitHub raw → 旧缓存兜底
+    async function fetchRepoJson(path, ttl) {
+      if (ttl === undefined) ttl = LOCAL_TTL;
+      const cached = readLocalCache(path);
+      if (cached && Date.now() - cached.t < ttl) return cached.data;
+      const urls = [
+        'https://cdn.jsdelivr.net/gh/jaii3/my-todo-pwa@main/' + path,
+        'https://raw.githubusercontent.com/jaii3/my-todo-pwa/main/' + path,
+      ];
+      for (const u of urls) {
+        try {
+          const ctl = new AbortController();
+          const timer = setTimeout(() => ctl.abort(), 8000);
+          const r = await fetch(u + '?_=' + Date.now(), { signal: ctl.signal });
+          clearTimeout(timer);
+          if (r.ok) {
+            const data = await r.json();
+            writeLocalCache(path, data);
+            return data;
+          }
+        } catch (e) {}
+      }
+      return cached ? cached.data : [];          // 网络全失败时用旧缓存兜底
+    }
+
+    async function fetchTurnoverHistory() {
+      return fetchRepoJson('turnover_history.json');
     }
 
     function renderTurnover(rows) {
@@ -952,17 +1019,16 @@
     }
 
     async function fetchMarketHistory() {
-      for (const url of HISTORY_URLS) {
-        try { return await (await fetch(url + '?_=' + Date.now())).json(); } catch (e) {}
-      }
-      return [];
+      return fetchRepoJson('market_history.json');
     }
 
     async function renderMarketTab() {
       try {
-        if (!marketCache || Date.now() - marketCache.t > 1800e3) {
-          marketCache = { t: Date.now(), rows: await fetchMarketHistory() };
-          turnoverCache = { t: Date.now(), rows: await fetchTurnoverHistory() };
+        if (!marketCache || Date.now() - marketCache.t > LOCAL_TTL) {
+          // 两融 + 成交额 并行抓取（含本地缓存，重复打开秒开）
+          const [mkRows, toRows] = await Promise.all([fetchMarketHistory(), fetchTurnoverHistory()]);
+          marketCache = { t: Date.now(), rows: mkRows };
+          turnoverCache = { t: Date.now(), rows: toRows };
         }
         renderTurnover(turnoverCache ? turnoverCache.rows : []);
         const rows = marketCache.rows;
@@ -1006,12 +1072,8 @@
       } catch (e) {}
       // 标普500 / 纳斯达克100 PE（云端每日更新）
       try {
-        if (!usValCache || Date.now() - usValCache.t > 1800e3) {
-          let v = {};
-          for (const u of ['https://raw.githubusercontent.com/jaii3/my-todo-pwa/main/valuation.json',
-                           'https://cdn.jsdelivr.net/gh/jaii3/my-todo-pwa@main/valuation.json']) {
-            try { v = await (await fetch(u + '?_=' + Date.now())).json(); break; } catch (e) {}
-          }
+        if (!usValCache || Date.now() - usValCache.t > LOCAL_TTL) {
+          const v = await fetchRepoJson('valuation.json');
           usValCache = { t: Date.now(), v };
         }
         const v = usValCache.v || {};
