@@ -181,6 +181,58 @@ def record_turnover():
     return False
 
 
+def _ema(arr, n):
+    k = 2 / (n + 1)
+    out = [arr[0]]
+    e = arr[0]
+    for v in arr[1:]:
+        e = v * k + e * (1 - k)
+        out.append(e)
+    return out
+
+
+def calc_macd(closes):
+    e12, e26 = _ema(closes, 12), _ema(closes, 26)
+    dif = [a - b for a, b in zip(e12, e26)]
+    dea = _ema(dif, 9)
+    return dif, dea
+
+
+def check_sse_monthly_macd(state):
+    """上证指数月线 MACD 金叉/死叉检测；每自然月最多推送一次"""
+    url = 'https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=sh000001,month,,,500,'
+    j = json.loads(http_get(url))
+    d = j['data']['sh000001']
+    rows = d.get('month') or d.get('qfqmonth')
+    dates = [r[0] for r in rows]
+    closes = [float(r[2]) for r in rows]
+    dif, dea = calc_macd(closes)
+    cross_idx, cross_type = -1, ''
+    for i in range(len(closes) - 1, 0, -1):
+        a, b = dif[i - 1] - dea[i - 1], dif[i] - dea[i]
+        if (a < 0 and b >= 0) or (a > 0 and b <= 0):
+            cross_idx, cross_type = i, ('金叉' if b > 0 else '死叉')
+            break
+    if cross_idx <= 0:
+        return
+    month = dates[cross_idx][:7]
+    key = f'sse:macd:{month}'
+    if state.get(key):
+        return
+    state[key] = cross_type
+    push(f'{"📈" if cross_type == "金叉" else "📉"} 上证指数月线 MACD{cross_type}',
+         f'{month} 月线 DIF {"上穿" if cross_type == "金叉" else "下穿"} DEA'
+         f'（DIF={dif[cross_idx]:.2f}，DEA={dea[cross_idx]:.2f}）。'
+         f'月线级别信号数年一遇，长线{"看多" if cross_type == "金叉" else "看空"}信号。')
+    print(f'[月线MACD] {month} {cross_type} 已推送')
+
+
+def get_csi300_pe():
+    text = http_get(f'{QUOTE_BASE}sh000300&_={int(time.time())}', encoding='gbk')
+    f = text.split('="')[1].rstrip('";\r\n ').split('~')
+    return float(f[39])
+
+
 def get_us_valuation():
     """抓取美股指数 PE。各免费源对数据中心 IP 的封锁情况不一，按可用性逐个尝试。
     若配置了 Alpha Vantage 免费 key（仓库 Secret: ALPHA_KEY），最优先使用。"""
@@ -263,6 +315,17 @@ def record_valuation():
         if not data.get(k) or data[k].get('pe') != v:
             data[k] = {'pe': v, 'date': time.strftime('%Y-%m-%d')}
             changed = True
+    # 沪深300 PE 每日累积（页面算历史分位用）
+    try:
+        pe = get_csi300_pe()
+        today = time.strftime('%Y-%m-%d')
+        hist = data.get('csi300_hist') or []
+        if not hist or hist[-1].get('d') != today:
+            hist.append({'d': today, 'pe': round(pe, 2)})
+            data['csi300_hist'] = hist[-400:]
+            changed = True
+    except Exception as e:
+        print(f'[估值] 沪深300 PE 记录失败: {e}')
     if changed:
         with open(VALUATION_FILE, 'w', encoding='utf-8') as fp:
             json.dump(data, fp, ensure_ascii=False)
@@ -410,12 +473,17 @@ def main():
             if state.get('val:recorded') != run_day:
                 try:
                     if record_valuation():
-                        print('[估值] 已更新标普500/纳斯达克100 PE')
+                        print('[估值] 已更新标普500/纳斯达克100 PE 及沪深300 历史')
                         state['val:recorded'] = run_day
                     else:
                         print('[估值] 今日暂未获取到数据，下个运行重试')
                 except Exception as e:
                     print(f'[估值] 失败: {e}')
+            # 月线 MACD 交叉检测（每自然月最多推送一次）
+            try:
+                check_sse_monthly_macd(state)
+            except Exception as e:
+                print(f'[月线MACD] 失败: {e}')
             # 收盘后记录两市成交额（turnover_history.json）
             try:
                 if record_turnover():
