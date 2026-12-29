@@ -506,7 +506,7 @@
           name: f[1], price: +f[3], prev: +f[4], open: +f[5],
           high: +f[33], low: +f[34],
           chg: +f[31], pct: +f[32],
-          amount: +f[37], turnover: f[38], time: f[30],
+          vol: +f[36], amount: +f[37], turnover: f[38], time: f[30],
         };
       }
       // 涨速采样
@@ -877,16 +877,17 @@
       const cached = readLocalCache(KEY);
       if (cached && Date.now() - cached.t < 3600e3) return cached.data;
       // 主源：东财（带成交额）；失败重试1次后降级腾讯K线（成交量口径，比值信号等价）
-      let dates = null, closes = null, amounts = null;
+      let dates = null, closes = null, amounts = null, volumes = null;
       const secid = (code.startsWith('sh') ? '1.' : '0.') + code.slice(2);
       for (let attempt = 0; attempt < 2 && !dates; attempt++) {
         try {
-          const res = await fetch(`https://push2his.eastmoney.com/api/qt/stock/kline/get?secid=${secid}&fields1=f1,f2,f3&fields2=f51,f53,f57&klt=101&fqt=1&lmt=70&end=20500101`);
+          const res = await fetch(`https://push2his.eastmoney.com/api/qt/stock/kline/get?secid=${secid}&fields1=f1,f2,f3&fields2=f51,f53,f56,f57&klt=101&fqt=1&lmt=70&end=20500101`);
           const j = await res.json();
           const rows = j.data.klines.map(r => r.split(','));
           dates = rows.map(r => r[0]);
           closes = rows.map(r => +r[1]);
-          amounts = rows.map(r => +r[2]);
+          volumes = rows.map(r => +r[2]);   // f56 成交量(手)
+          amounts = rows.map(r => +r[3]);   // f57 成交额(元)
         } catch (e) { await new Promise(r => setTimeout(r, 800)); }
       }
       if (!dates) {
@@ -897,12 +898,21 @@
           const rows = d.qfqday || d.day;
           dates = rows.map(r => r[0]);
           closes = rows.map(r => +r[2]);       // 腾讯K线: [date, open, close, high, low, vol]
-          amounts = rows.map(r => +r[5]);      // 成交量代替成交额（量比信号等价）
+          volumes = rows.map(r => +r[5]);
+          amounts = rows.map(r => +r[5]);      // 成交量代替成交额（比值信号等价）
         } catch (e) { return null; }
       }
-      const data = { dates, closes, amounts };
+      const data = { dates, closes, amounts, volumes };
       writeLocalCache(KEY, data);
       return data;
+    }
+
+    // 交易时间进度：9:30-11:30 + 13:00-15:00 共 240 分钟
+    function tradingProgress(timeStr) {
+      const mins = (+timeStr.slice(8, 10)) * 60 + (+timeStr.slice(10, 12));
+      const am = Math.min(Math.max(mins - 570, 0), 120);
+      const pm = mins > 720 ? Math.min(mins - 780, 120) : 0;
+      return Math.min((am + pm) / 240, 1);
     }
 
     function findCross(dif, dea, lookback) {
@@ -940,6 +950,50 @@
         const ma5 = ma(5), ma10 = ma(10), ma20 = ma(20), ma30 = ma(30);
         tb.innerHTML = '';
 
+        // ===== 盘中异动（随行情实时更新） =====
+        // 1) 涨速
+        const sp = speedOf(code);
+        if (sp !== null && Math.abs(sp) >= 1) row('盘中·涨速', sp > 0 ? '🔔 急拉' : '🔔 急跌', sp > 0 ? 'up' : 'down', `3 分钟 ${sign(sp)}%，短线资金异动`);
+        else if (sp !== null && Math.abs(sp) >= 0.5) row('盘中·涨速', sp > 0 ? '加速上行' : '加速下行', sp > 0 ? 'up' : 'down', `3 分钟 ${sign(sp)}%`);
+        else row('盘中·涨速', '平稳', 'flat', sp === null ? '采样中（约需 3 分钟）' : `3 分钟 ${sign(sp || 0)}%`);
+
+        // 2) 距今日高点回落
+        const drop = q.high > 0 ? (q.high - q.price) / q.high * 100 : 0;
+        if (drop >= 3) row('盘中·冲高回落', '🔴 警示', 'down', `距今日高点 ${q.high.toFixed(2)} 已回落 ${drop.toFixed(1)}%，警惕诱多/上影线`);
+        else if (drop <= 0.5) row('盘中·距高点', '紧贴高点', 'up', `距今日高点仅 ${drop.toFixed(2)}%，买盘持续性强`);
+        else row('盘中·距高点', '正常回撤', 'flat', `距今日高点回落 ${drop.toFixed(1)}%`);
+
+        // 3) 日内振幅
+        const amp = q.prev > 0 ? (q.high - q.low) / q.prev * 100 : 0;
+        if (amp >= 7) row('盘中·振幅', '剧烈博弈', 'up', `振幅 ${amp.toFixed(1)}%，多空分歧大，方向选择临近`);
+        else if (amp <= 2) row('盘中·振幅', '窄幅蓄势', 'flat', `振幅仅 ${amp.toFixed(1)}%，变盘前兆`);
+        else row('盘中·振幅', '正常', 'flat', `振幅 ${amp.toFixed(1)}%`);
+
+        // 4) 换手率（今日 vs 5日均）
+        let turnTxt = null;
+        if (s.volumes && s.volumes.length >= 6 && q.vol > 0 && parseFloat(q.turnover) > 0) {
+          const floatHands = q.vol / (parseFloat(q.turnover) / 100);       // 流通股本(手)
+          const avg5Turn = s.volumes.slice(-6, -1).reduce((a, b) => a + b, 0) / 5 / floatHands * 100;
+          const tr = avg5Turn ? parseFloat(q.turnover) / avg5Turn : 0;
+          if (tr >= 2) turnTxt = ['🟢 换手突增', 'up', `今日换手 ${q.turnover}%，为 5 日均值 ${tr.toFixed(1)} 倍——新资金大举进场迹象`];
+          else if (tr <= 0.5) turnTxt = ['低迷', 'flat', `今日换手 ${q.turnover}%，仅为 5 日均值 ${tr.toFixed(1)} 倍`];
+          else turnTxt = ['正常', 'flat', `今日换手 ${q.turnover}%，5 日均值 ${avg5Turn.toFixed(1)}%`];
+        }
+        if (turnTxt) row('盘中·换手率', turnTxt[0], turnTxt[1], turnTxt[2]);
+        else row('盘中·换手率', '--', 'flat', '数据不足');
+
+        // 5) 盘中量能（时间加权：按交易时间进度折算）
+        const amts = s.amounts;
+        const prog = tradingProgress(q.time);
+        const yAmt = amts[amts.length - 2];
+        const todayAmtYuan = q.amount * 1e4;
+        const tw = (yAmt > 0 && prog > 0.05) ? (todayAmtYuan / yAmt) / prog : null;
+        if (tw === null) row('盘中·量能', '--', 'flat', '开盘初期或数据不足');
+        else if (tw >= 1.5) row('盘中·量能', '🟡 放量中', 'up', `按已过 ${(prog * 100).toFixed(0)}% 交易时间折算，量能约为昨日同期的 ${tw.toFixed(1)} 倍`);
+        else if (tw <= 0.6) row('盘中·量能', '缩量', 'flat', `时间折算仅 ${tw.toFixed(1)} 倍，观望气氛浓`);
+        else row('盘中·量能', '正常', 'flat', `时间折算 ${tw.toFixed(1)} 倍`);
+
+        // ===== 日线级信号 =====
         // 1) 趋势形态
         const bull = q.price > ma20;
         const align = ma5 > ma10 && ma10 > ma20;
@@ -980,15 +1034,6 @@
         } else {
           row('近期交叉', '—', 'flat', '近 5 日无均线/MACD 交叉');
         }
-
-        // 3) 量能
-        const amts = s.amounts;
-        const todayAmt = amts[amts.length - 1];
-        const avg5 = amts.slice(-6, -1).reduce((a, b) => a + b, 0) / 5;
-        const vr = avg5 ? todayAmt / avg5 : 0;
-        if (vr >= 2) row('量能', '🟡 放量', 'up', `今日成交额为 5 日均值 ${vr.toFixed(1)} 倍（盘中数据会偏低）`);
-        else if (vr <= 0.5) row('量能', '缩量', 'flat', `仅 5 日均值 ${vr.toFixed(1)} 倍，交投清淡`);
-        else row('量能', '正常', 'flat', `为 5 日均值 ${vr.toFixed(1)} 倍`);
 
         // 4) 融资动向（T-1）
         const mc = marginCache[code];
