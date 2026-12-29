@@ -233,6 +233,91 @@ def get_csi300_pe():
     return float(f[39])
 
 
+ETF_AMOUNT_FILE = os.path.join(BASE_DIR, 'etf_amount_history.json')
+
+
+def record_etf_amount():
+    """记录 510300 日成交额（亿元）到 etf_amount_history.json（国家队扫货监测用）"""
+    text = http_get(f'{QUOTE_BASE}sh510300&_={int(time.time())}', encoding='gbk')
+    f = text.split('="')[1].rstrip('";\r\n ').split('~')
+    date = f'{f[30][:4]}-{f[30][4:6]}-{f[30][6:8]}'
+    today = time.strftime('%Y-%m-%d')
+    finished = (date < today) or (f[30][8:12] >= '1500')
+    if not finished:
+        print(f'[ETF] {date} 尚未收盘，跳过记录')
+        return False
+    amount = float(f[37] or 0) / 1e4
+    try:
+        hist = json.load(open(ETF_AMOUNT_FILE, encoding='utf-8'))
+    except Exception:
+        hist = []
+    if not hist or hist[-1].get('date') != date:
+        hist.append({'date': date, 'amount': round(amount, 1)})
+        hist = hist[-200:]
+        with open(ETF_AMOUNT_FILE, 'w', encoding='utf-8') as fp:
+            json.dump(hist, fp, ensure_ascii=False)
+        return True
+    return False
+
+
+def _ratio(amts, i, window=5):
+    if i < window:
+        return 0
+    avg = sum(amts[i - window:i]) / window
+    return amts[i] / avg if avg else 0
+
+
+def check_national_team_signals(state):
+    """国家队动向信号：510300 连续 3 日量比>=2（episode 起点推送一次）；
+    若同时指数处于 20 日均线下方且两融企稳，追加底背离预警。"""
+    try:
+        hist = json.load(open(ETF_AMOUNT_FILE, encoding='utf-8'))
+    except Exception:
+        hist = []
+    if len(hist) < 8:
+        return
+    amts = [h['amount'] for h in hist]
+    n = len(amts)
+    ratios = [_ratio(amts, i) for i in (n - 3, n - 2, n - 1)]
+    if not all(r >= 2 for r in ratios):
+        return
+    if _ratio(amts, n - 4) >= 2:
+        return                          # 不是 episode 起点（前一天也已放量），避免重复推送
+    day = hist[-1]['date']
+    key = f'sig:saomai:{day}'
+    if state.get(key):
+        return
+    state[key] = True
+    push('🟡 510300 连续放量（国家队动向）',
+         f'{hist[-3]["date"]} ~ {day} 三日量比 {ratios[0]:.1f}x / {ratios[1]:.1f}x / {ratios[2]:.1f}x，'
+         f'疑似大资金持续扫货，请结合盘面与两融数据确认。')
+    print(f'[信号] 持续扫货 {day}')
+    # 底背离增强：指数在 20 日均线下方 + 两融企稳
+    try:
+        k = json.loads(http_get('https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=sh000300,day,,,25,'))
+        rows = k['data']['sh000300'].get('day') or k['data']['sh000300'].get('qfqday')
+        closes = [float(r[2]) for r in rows]
+        price = closes[-1]
+        ma20 = sum(closes[-20:]) / min(20, len(closes))
+        if price <= ma20 * 1.01:
+            try:
+                mh = json.load(open(HISTORY_FILE, encoding='utf-8'))
+                if len(mh) >= 6:
+                    m_avg = sum(h['rzye'] for h in mh[-6:-1]) / 5
+                    if mh[-1]['rzye'] >= m_avg * 0.999:
+                        k2 = f'sig:dibeili:{day}'
+                        if not state.get(k2):
+                            state[k2] = True
+                            push('🟢 底背离预警（指数低位 + 两融企稳 + ETF放量）',
+                                 f'沪深300 {price:.0f}（20日均线 {ma20:.0f} 下方），融资余额企稳，'
+                                 f'510300 连续放量——历史底部信号组合，建议重点关注。')
+                            print(f'[信号] 底背离 {day}')
+            except Exception as e:
+                print(f'[信号] 底背离判断失败: {e}')
+    except Exception as e:
+        print(f'[信号] 指数数据失败: {e}')
+
+
 def get_us_valuation():
     """抓取美股指数 PE。各免费源对数据中心 IP 的封锁情况不一，按可用性逐个尝试。
     若配置了 Alpha Vantage 免费 key（仓库 Secret: ALPHA_KEY），最优先使用。"""
@@ -484,6 +569,13 @@ def main():
                 check_sse_monthly_macd(state)
             except Exception as e:
                 print(f'[月线MACD] 失败: {e}')
+            # 国家队动向：510300 成交额记录 + 持续扫货/底背离信号
+            try:
+                if record_etf_amount():
+                    print('[ETF] 已记录 510300 成交额')
+                check_national_team_signals(state)
+            except Exception as e:
+                print(f'[信号] 失败: {e}')
             # 收盘后记录两市成交额（turnover_history.json）
             try:
                 if record_turnover():
