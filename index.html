@@ -208,6 +208,12 @@
         <div class="cell"><div class="k">成交额(万)</div><div class="v" id="p-amount">--</div></div>
         <div class="cell"><div class="k">换手率</div><div class="v" id="p-turnover">--</div></div>
       </div>
+      <h2><span class="dot"></span>个股信号</h2>
+      <div class="tbl-wrap"><table class="mkt">
+        <thead><tr><th>信号</th><th>状态</th><th>说明</th></tr></thead>
+        <tbody id="ssig-tbody"></tbody>
+      </table></div>
+
       <h2><span class="dot"></span>两融数据 <span id="margin-date" style="font-weight:400"></span></h2>
       <div class="grid">
         <div class="cell"><div class="k">融资余额</div><div class="v" id="m-rzye">--</div></div>
@@ -621,6 +627,8 @@
       } catch (e) {}
       renderDetail();
       renderMargin();
+      fetchChartSeries();                 // 预取指数序列（个股信号"相对大盘"用）
+      renderStockSignals(code);
     }
 
     function closeDetail() {
@@ -673,6 +681,7 @@
         }
         box.appendChild(row);
       });
+      renderStockSignals(detailCode);
     }
 
     // ================= 自选股管理 =================
@@ -860,7 +869,140 @@
       timer = setTimeout(tick, delay);
     }
 
-    // ================= 两融数据（东方财富，T-1 日更新） =================
+    // ================= 个股信号面板 =================
+    let ssigLast = { code: null, t: 0 };
+
+    async function fetchSigSeries(code) {
+      const KEY = 'sig_' + code;
+      const cached = readLocalCache(KEY);
+      if (cached && Date.now() - cached.t < 3600e3) return cached.data;
+      const secid = (code.startsWith('sh') ? '1.' : '0.') + code.slice(2);
+      const res = await fetch(`https://push2his.eastmoney.com/api/qt/stock/kline/get?secid=${secid}&fields1=f1,f2,f3&fields2=f51,f53,f57&klt=101&fqt=1&lmt=70&end=20500101`);
+      const j = await res.json();
+      const rows = j.data.klines.map(r => r.split(','));
+      const data = { dates: rows.map(r => r[0]), closes: rows.map(r => +r[1]), amounts: rows.map(r => +r[2]) };
+      writeLocalCache(KEY, data);
+      return data;
+    }
+
+    function findCross(dif, dea, lookback) {
+      const n = dif.length;
+      for (let i = n - 1; i > Math.max(0, n - 1 - lookback); i--) {
+        const a = dif[i - 1] - dea[i - 1], b = dif[i] - dea[i];
+        if (a < 0 && b >= 0) return { i, type: '金叉' };
+        if (a > 0 && b <= 0) return { i, type: '死叉' };
+      }
+      return null;
+    }
+
+    async function renderStockSignals(code) {
+      if (Date.now() - ssigLast.t < 15000 && ssigLast.code === code) return;  // 15秒内不重复渲染
+      ssigLast = { code, t: Date.now() };
+      const tb = $('ssig-tbody');
+      const row = (name, status, cls, note) => {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `<td>${name}</td><td class="${cls}">${status}</td><td style="white-space:normal;color:var(--dim);font-size:11px">${note}</td>`;
+        tb.appendChild(tr);
+      };
+      try {
+        const q = quotes[code];
+        if (!q) return;
+        const s = await fetchSigSeries(code);
+        const closes = s.closes.slice();
+        closes[closes.length - 1] = q.price;                    // 用实时价顶替最后一根
+        const n = closes.length;
+        const ma = k => closes.slice(-k).reduce((a, b) => a + b, 0) / Math.min(k, n);
+        const ma5 = ma(5), ma10 = ma(10), ma20 = ma(20), ma30 = ma(30);
+        tb.innerHTML = '';
+
+        // 1) 趋势形态
+        const bull = q.price > ma20;
+        const align = ma5 > ma10 && ma10 > ma20;
+        row('趋势形态', align ? '🟢 多头排列' : bull ? '偏多' : '偏空',
+            align || bull ? 'up' : 'down',
+            align ? 'MA5>MA10>MA20，趋势完整' : bull
+              ? `价在 MA20 上方，但均线未完全多头（MA5 ${ma5.toFixed(2)} / MA20 ${ma20.toFixed(2)}）`
+              : `价在 MA20 下方（MA20 ${ma20.toFixed(2)}），反弹先看能否收复`);
+
+        // 2) 均线交叉（近5日 MA5×MA10 与 日线 MACD）
+        const dif = [], dea = [];
+        (function () {
+          const ema = (arr, k) => { const kk = 2 / (k + 1); let e = arr[0]; const o = [e]; for (let i = 1; i < arr.length; i++) { e = arr[i] * kk + e * (1 - kk); o.push(e); } return o; };
+          const e12 = ema(closes, 12), e26 = ema(closes, 26);
+          for (let i = 0; i < n; i++) dif.push(e12[i] - e26[i]);
+          const deaArr = ema(dif, 9);
+          dea.push(...deaArr);
+        })();
+        const macdCross = findCross(dif, dea, 5);
+        // MA5×MA10 近5日交叉
+        let maCross = null;
+        for (let i = n - 1; i > Math.max(1, n - 6); i--) {
+          const w5 = closes.slice(Math.max(0, i - 4), i + 1), w10 = closes.slice(Math.max(0, i - 9), i + 1);
+          const a5 = w5.reduce((a, b) => a + b, 0) / w5.length - w10.reduce((a, b) => a + b, 0) / w10.length;
+          const pv5 = closes.slice(Math.max(0, i - 5), i), pv10 = closes.slice(Math.max(0, i - 10), i);
+          if (pv5.length < 5 || pv10.length < 10) break;
+          const a5p = pv5.reduce((a, b) => a + b, 0) / 5 - pv10.reduce((a, b) => a + b, 0) / 10;
+          if (a5p < 0 && a5 >= 0) { maCross = { type: '金叉', when: i }; break; }
+          if (a5p > 0 && a5 <= 0) { maCross = { type: '死叉', when: i }; break; }
+        }
+        const sigs = [];
+        if (maCross) sigs.push(`MA5${maCross.type}MA10（${n - 1 - maCross.when} 天前）`);
+        if (macdCross) sigs.push(`日线MACD${macdCross.type}（${n - 1 - macdCross.i} 天前）`);
+        if (sigs.length) {
+          const isGold = sigs.some(x => x.includes('金叉'));
+          row('近期交叉', sigs.join('；'), isGold ? 'up' : 'down',
+              isGold ? '短线转强信号，注意量能配合' : '短线转弱信号，注意风险');
+        } else {
+          row('近期交叉', '—', 'flat', '近 5 日无均线/MACD 交叉');
+        }
+
+        // 3) 量能
+        const amts = s.amounts;
+        const todayAmt = amts[amts.length - 1];
+        const avg5 = amts.slice(-6, -1).reduce((a, b) => a + b, 0) / 5;
+        const vr = avg5 ? todayAmt / avg5 : 0;
+        if (vr >= 2) row('量能', '🟡 放量', 'up', `今日成交额为 5 日均值 ${vr.toFixed(1)} 倍（盘中数据会偏低）`);
+        else if (vr <= 0.5) row('量能', '缩量', 'flat', `仅 5 日均值 ${vr.toFixed(1)} 倍，交投清淡`);
+        else row('量能', '正常', 'flat', `为 5 日均值 ${vr.toFixed(1)} 倍`);
+
+        // 4) 融资动向（T-1）
+        const mc = marginCache[code];
+        if (mc && mc.row) {
+          const r = mc.row;
+          const jme = r.RZJME || 0;
+          const zb = r.RZYEZB;
+          const zbTxt = (zb !== null && zb !== undefined) ? `融资余额占流通市值 ${zb.toFixed(1)}%` : '';
+          if (jme > 0) row('融资动向', '🟢 净买入', 'up', `${fmtYi(jme)} 杠杆资金加仓；${zbTxt}`);
+          else if (jme < 0) row('融资动向', '🔴 净偿还', 'down', `${fmtYi(jme)} 杠杆资金撤离；${zbTxt}`);
+          else row('融资动向', '—', 'flat', zbTxt);
+        } else {
+          row('融资动向', '--', 'flat', '非两融标的或无数据');
+        }
+
+        // 5) 相对大盘（近5日）
+        if (triData && triData.csi && triData.csi.length >= 6) {
+          const csi = triData.csi;
+          const idx5 = csi.length - 6;
+          const mktPct = (csi[csi.length - 1].v / csi[idx5].v - 1) * 100;
+          const stkPct = (closes[n - 1] / closes[n - 6] - 1) * 100;
+          const diff = stkPct - mktPct;
+          if (diff >= 3) row('相对大盘', '🟢 明显跑赢', 'up', `近5日 ${sign(stkPct)}% vs 沪深300 ${sign(mktPct)}%，领先 ${diff.toFixed(1)} 个点（有独立行情或资金关注）`);
+          else if (diff <= -3) row('相对大盘', '🔴 明显跑输', 'down', `近5日 ${sign(stkPct)}% vs 沪深300 ${sign(mktPct)}%，落后 ${(-diff).toFixed(1)} 个点`);
+          else row('相对大盘', '同步', 'flat', `近5日 ${sign(stkPct)}% vs 沪深300 ${sign(mktPct)}%`);
+        } else {
+          row('相对大盘', '--', 'flat', '指数数据未加载（打开一次两融页后可用）');
+        }
+
+        // 6) 区间位置（近 70 日）
+        const lo = Math.min(...closes), hi = Math.max(...closes);
+        const pos = (hi - lo) ? (q.price - lo) / (hi - lo) * 100 : 50;
+        const posTxt = `近70日区间 ${pos.toFixed(0)}% 分位` + (pos >= 90 ? '，接近顶部' : pos <= 10 ? '，接近底部' : '');
+        row('区间位置', pos >= 90 ? '高位' : pos <= 10 ? '低位' : '中部',
+            pos >= 90 ? 'up' : pos <= 10 ? 'down' : 'flat', posTxt);
+      } catch (e) {}
+    }
+
+
     let marginCache = {};          // code -> {t, row}
 
     async function fetchMargin(code) {
