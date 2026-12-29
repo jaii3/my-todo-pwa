@@ -876,11 +876,31 @@
       const KEY = 'sig_' + code;
       const cached = readLocalCache(KEY);
       if (cached && Date.now() - cached.t < 3600e3) return cached.data;
+      // 主源：东财（带成交额）；失败重试1次后降级腾讯K线（成交量口径，比值信号等价）
+      let dates = null, closes = null, amounts = null;
       const secid = (code.startsWith('sh') ? '1.' : '0.') + code.slice(2);
-      const res = await fetch(`https://push2his.eastmoney.com/api/qt/stock/kline/get?secid=${secid}&fields1=f1,f2,f3&fields2=f51,f53,f57&klt=101&fqt=1&lmt=70&end=20500101`);
-      const j = await res.json();
-      const rows = j.data.klines.map(r => r.split(','));
-      const data = { dates: rows.map(r => r[0]), closes: rows.map(r => +r[1]), amounts: rows.map(r => +r[2]) };
+      for (let attempt = 0; attempt < 2 && !dates; attempt++) {
+        try {
+          const res = await fetch(`https://push2his.eastmoney.com/api/qt/stock/kline/get?secid=${secid}&fields1=f1,f2,f3&fields2=f51,f53,f57&klt=101&fqt=1&lmt=70&end=20500101`);
+          const j = await res.json();
+          const rows = j.data.klines.map(r => r.split(','));
+          dates = rows.map(r => r[0]);
+          closes = rows.map(r => +r[1]);
+          amounts = rows.map(r => +r[2]);
+        } catch (e) { await new Promise(r => setTimeout(r, 800)); }
+      }
+      if (!dates) {
+        try {
+          const res = await fetch(`https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=${code},day,,,70,qfq`);
+          const j = await res.json();
+          const d = j.data[code];
+          const rows = d.qfqday || d.day;
+          dates = rows.map(r => r[0]);
+          closes = rows.map(r => +r[2]);       // 腾讯K线: [date, open, close, high, low, vol]
+          amounts = rows.map(r => +r[5]);      // 成交量代替成交额（量比信号等价）
+        } catch (e) { return null; }
+      }
+      const data = { dates, closes, amounts };
       writeLocalCache(KEY, data);
       return data;
     }
@@ -908,6 +928,11 @@
         const q = quotes[code];
         if (!q) return;
         const s = await fetchSigSeries(code);
+        if (!s) {
+          tb.innerHTML = '';
+          row('加载状态', '失败', 'flat', '行情源暂时不可达，10 秒后自动重试');
+          return;
+        }
         const closes = s.closes.slice();
         closes[closes.length - 1] = q.price;                    // 用实时价顶替最后一根
         const n = closes.length;
