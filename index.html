@@ -243,7 +243,12 @@
         <thead><tr><th>日期</th><th>成交额</th><th>较前日</th></tr></thead>
         <tbody id="turnover-tbody"></tbody>
       </table></div></div>
-      <p class="tip">历史由云端监控每个交易日自动累积（ GitHub Actions 盘后汇总交易所数据），随时间增长。</p>
+      <h2><span class="dot"></span>国家队动向（宽基ETF 放量雷达）</h2>
+      <div class="tbl-wrap"><table class="mkt">
+        <thead><tr><th>ETF</th><th>最新成交额</th><th>量比(5日均)</th><th>信号</th></tr></thead>
+        <tbody id="radar-tbody"></tbody>
+      </table></div>
+      <p class="tip">汇金等国家队扫货的主通道是宽基 ETF，进场时会留下持续大额买单。量比 ≥3 倍为显著放量（疑似大资金进场），≥2 倍值得留意；盘中量比会偏低，收盘后看最准。历史由云端监控每个交易日自动累积（GitHub Actions 盘后汇总交易所数据），随时间增长。</p>
     </div>
 
     <!-- ============ 指数估值 ============ -->
@@ -928,7 +933,7 @@
     }
 
 
-    let marketCache = null, indexCache = null, usValCache = null, turnoverCache = null;
+    let marketCache = null, indexCache = null, usValCache = null, turnoverCache = null, radarCache = null;
 
     // ================= 本地缓存层（历史数据秒开 + 超 10MB 提醒清理） =================
     const LOCAL_TTL = 1800e3;                    // 内存/本地缓存有效期 30 分钟
@@ -1032,14 +1037,64 @@
       return fetchRepoJson('market_history.json');
     }
 
+    // ================= 国家队动向雷达（宽基ETF 成交额 vs 5日均值） =================
+    const RADAR_ETFS = [
+      { code: 'sh510300', secid: '1.510300', label: '沪深300ETF' },
+      { code: 'sh510050', secid: '1.510050', label: '上证50ETF' },
+    ];
+
+    async function fetchEtfRadar() {
+      const KEY = 'etf_radar';
+      const cached = readLocalCache(KEY);
+      if (cached && Date.now() - cached.t < 21600e3) return cached.data;
+      const out = {};
+      await Promise.all(RADAR_ETFS.map(async e => {
+        try {
+          const res = await fetch(`https://push2his.eastmoney.com/api/qt/stock/kline/get?secid=${e.secid}&fields1=f1,f2,f3&fields2=f51,f53,f57&klt=101&fqt=0&lmt=60&end=20500101`);
+          const j = await res.json();
+          const rows = j.data.klines.map(r => r.split(','));
+          const amounts = rows.map(r => +r[2]);
+          const today = amounts[amounts.length - 1];
+          const prev5 = amounts.slice(-6, -1);
+          const avg5 = prev5.reduce((a, b) => a + b, 0) / prev5.length;
+          out[e.code] = { label: e.label, date: rows[rows.length - 1][0], today: today / 1e8, ratio: avg5 ? today / avg5 : 0 };
+        } catch (err) {}
+      }));
+      writeLocalCache(KEY, out);
+      return out;
+    }
+
+    function renderRadar(data) {
+      const tb = $('radar-tbody');
+      tb.innerHTML = '';
+      RADAR_ETFS.forEach(e => {
+        const d = data[e.code];
+        const tr = document.createElement('tr');
+        if (!d) {
+          tr.innerHTML = `<td>${e.label}</td><td>--</td><td>--</td><td>--</td>`;
+        } else {
+          const r = d.ratio;
+          const sig = r >= 3 ? '🔔 显著放量' : r >= 2 ? '⚠️ 放量' : '—';
+          const sigCls = r >= 3 ? 'up' : r >= 2 ? 'flat' : 'flat';
+          tr.innerHTML = `<td>${d.label}<div style="color:var(--dim);font-size:11px">${d.date}</div></td>` +
+            `<td>${d.today.toFixed(1)}亿</td>` +
+            `<td class="${r >= 2 ? 'up' : ''}">${r.toFixed(1)}x</td>` +
+            `<td class="${sigCls}">${sig}</td>`;
+        }
+        tb.appendChild(tr);
+      });
+    }
+
     async function renderMarketTab() {
       try {
         if (!marketCache || Date.now() - marketCache.t > LOCAL_TTL) {
-          // 两融 + 成交额 并行抓取（含本地缓存，重复打开秒开）
-          const [mkRows, toRows] = await Promise.all([fetchMarketHistory(), fetchTurnoverHistory()]);
+          // 两融 + 成交额 + 雷达 并行抓取（含本地缓存，重复打开秒开）
+          const [mkRows, toRows, radar] = await Promise.all([fetchMarketHistory(), fetchTurnoverHistory(), fetchEtfRadar()]);
           marketCache = { t: Date.now(), rows: mkRows };
           turnoverCache = { t: Date.now(), rows: toRows };
+          radarCache = { t: Date.now(), data: radar };
         }
+        renderRadar(radarCache ? radarCache.data : {});
         renderTurnover(turnoverCache ? turnoverCache.rows : []);
         const rows = marketCache.rows;
         const tb = $('market-tbody');
