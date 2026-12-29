@@ -87,6 +87,11 @@
     .b-cols { display:grid; grid-template-columns:1fr 80px 76px 10px; gap:4px;
               color:var(--dim); font-size:12px; padding:0 12px 6px; }
     .b-cols span:nth-child(n+2) { text-align:right; }
+    .chart-wrap { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:6px 4px 2px; }
+    .chart-legend { display:flex; gap:12px; flex-wrap:wrap; padding:2px 6px 6px; font-size:11px; color:var(--dim); }
+    .chart-legend .lg { display:flex; align-items:center; gap:4px; }
+    .chart-legend .lg i { width:8px; height:8px; border-radius:2px; display:inline-block; }
+    .chart-legend .lg b { color:var(--text); font-weight:600; }
     .s-del { background:none; border:none; color:var(--dim); font-size:14px; text-align:right; }
     .empty-tip { text-align:center; color:var(--dim); font-size:14px; padding:40px 0; }
     /* 详情视图 */
@@ -248,7 +253,14 @@
         <thead><tr><th>ETF</th><th>最新成交额</th><th>量比(5日均)</th><th>信号</th></tr></thead>
         <tbody id="radar-tbody"></tbody>
       </table></div>
-      <p class="tip">汇金等国家队扫货的主通道是宽基 ETF，进场时会留下持续大额买单。量比 ≥3 倍为显著放量（疑似大资金进场），≥2 倍值得留意；盘中量比会偏低，收盘后看最准。历史由云端监控每个交易日自动累积（GitHub Actions 盘后汇总交易所数据），随时间增长。</p>
+      <p class="tip">汇金等国家队扫货的主通道是宽基 ETF，进场时会留下持续大额买单。量比 ≥3 倍为显著放量（疑似大资金进场），≥2 倍值得留意；盘中量比会偏低，收盘后看最准。</p>
+
+      <h2><span class="dot"></span>三线同图：沪深300 × 两融 × 国家队</h2>
+      <div class="chart-wrap" style="padding:10px 8px 6px">
+        <div class="chart-legend" id="tri-legend"></div>
+        <div id="tri-chart"></div>
+      </div>
+      <p class="tip">三线各自归一化到 0-100（只对比走势形态，不比较绝对值）：蓝=沪深300收盘，橙=两融余额，红=510300成交额（国家队代理）。两融线随云端数据逐日累积延长；指数与成交额为近 60 个交易日。三线背离（指数涨但两融/国家队资金走平或下降）往往是行情可持续性存疑的信号。</p>
     </div>
 
     <!-- ============ 指数估值 ============ -->
@@ -1085,6 +1097,78 @@
       });
     }
 
+    // ================= 三线同图（沪深300 × 两融 × 国家队成交额，归一化对比） =================
+    const TRI = { csi: ['1.000300', '#58a6ff', '沪深300'], margin: [null, '#f0883e', '两融余额'], etf: ['1.510300', '#f92855', '510300成交额'] };
+
+    async function fetchChartSeries() {
+      const KEY = 'tri_chart';
+      const cached = readLocalCache(KEY);
+      if (cached && Date.now() - cached.t < 21600e3) return cached.data;
+      const out = {};
+      await Promise.all([['csi', '1.000300', 'f51,f53'], ['etf', '1.510300', 'f51,f57']].map(async ([key, secid, fields]) => {
+        try {
+          const res = await fetch(`https://push2his.eastmoney.com/api/qt/stock/kline/get?secid=${secid}&fields1=f1,f2,f3&fields2=${fields}&klt=101&fqt=0&lmt=60&end=20500101`);
+          const j = await res.json();
+          out[key] = j.data.klines.map(r => { const p = r.split(','); return { d: p[0], v: +p[1] }; });
+        } catch (e) {}
+      }));
+      writeLocalCache(KEY, out);
+      return out;
+    }
+
+    function normPoints(points) {
+      const vs = points.map(p => p.v);
+      const min = Math.min(...vs), span = (Math.max(...vs) - min) || 1;
+      return points.map(p => ({ d: p.d, y: (p.v - min) / span * 100 }));
+    }
+
+    async function renderTriChart(marginRows) {
+      try {
+        const data = await fetchChartSeries();
+        const csi = data.csi || [], etf = data.etf || [];
+        if (!csi.length) return;
+        const margin = (marginRows || []).map(r => ({ d: r.date, v: (r.rzye || 0) / 1e8 }));  // 亿元
+        const dates = csi.map(p => p.d);
+        const idx = {};
+        dates.forEach((d, i) => idx[d] = i);
+        const W = 320, H = 150, PL = 6, PR = 6, PT = 8, PB = 18;
+        const cw = W - PL - PR, ch = H - PT - PB;
+        const x = i => PL + (dates.length > 1 ? i / (dates.length - 1) : 0) * cw;
+        const y = nv => PT + (1 - nv / 100) * ch;
+        const pathFor = pts => {
+          let s = '';
+          pts.forEach(p => {
+            const i = idx[p.d];
+            if (i === undefined) return;
+            s += `${s ? 'L' : 'M'}${x(i).toFixed(1)},${y(p.y).toFixed(1)}`;
+          });
+          return s;
+        };
+        let grids = '';
+        for (let g = 0; g <= 2; g++) {
+          const gy = PT + ch * g / 2;
+          grids += `<line x1="${PL}" y1="${gy}" x2="${W - PR}" y2="${gy}" stroke="rgba(139,148,158,.12)" stroke-width="1"/>`;
+        }
+        const last = dates.length - 1;
+        const xLabels = `<text x="${PL}" y="${H - 4}" font-size="9" fill="#8b949e">${dates[0].slice(5)}</text>` +
+          `<text x="${W / 2}" y="${H - 4}" font-size="9" fill="#8b949e" text-anchor="middle">${dates[Math.floor(last / 2)].slice(5)}</text>` +
+          `<text x="${W - PR}" y="${H - 4}" font-size="9" fill="#8b949e" text-anchor="end">${dates[last].slice(5)}</text>`;
+        let lines = '';
+        const legend = [];
+        const addSeries = (pts, color, label, fmt) => {
+          if (!pts || pts.length < 2) { legend.push({ color, label, text: '--' }); return; }
+          lines += `<path d="${pathFor(normPoints(pts))}" fill="none" stroke="${color}" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>`;
+          legend.push({ color, label, text: fmt(pts[pts.length - 1].v) });
+        };
+        addSeries(csi, TRI.csi[1], TRI.csi[2], v => v.toFixed(0));
+        addSeries(margin, TRI.margin[1], TRI.margin[2], v => (v / 1e4).toFixed(2) + '万亿');
+        addSeries(etf, TRI.etf[1], TRI.etf[2], v => v.toFixed(0) + '亿');
+        $('tri-chart').innerHTML = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;display:block" preserveAspectRatio="none">${grids}${lines}${xLabels}</svg>`;
+        $('tri-legend').innerHTML = legend.map(l =>
+          `<span class="lg"><i style="background:${l.color}"></i>${l.label} <b>${l.text}</b></span>`).join('');
+      } catch (e) {}
+    }
+
     async function renderMarketTab() {
       try {
         if (!marketCache || Date.now() - marketCache.t > LOCAL_TTL) {
@@ -1095,6 +1179,7 @@
           radarCache = { t: Date.now(), data: radar };
         }
         renderRadar(radarCache ? radarCache.data : {});
+        renderTriChart(marketCache.rows);
         renderTurnover(turnoverCache ? turnoverCache.rows : []);
         const rows = marketCache.rows;
         const tb = $('market-tbody');
