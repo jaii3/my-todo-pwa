@@ -318,6 +318,34 @@ def check_national_team_signals(state):
         print(f'[信号] 指数数据失败: {e}')
 
 
+GOLD_FILE = os.path.join(BASE_DIR, 'gold_history.json')
+
+
+def record_gold():
+    """从新浪全球期货接口抓取伦敦金(XAU)日线，追加到 gold_history.json（页面黄金页历史用）"""
+    url = ('https://stock2.finance.sina.com.cn/futures/api/openapi.php/'
+           'GlobalFuturesService.getGlobalFuturesDailyKLine?symbol=XAU')
+    req = urllib.request.Request(url, headers={
+        'User-Agent': 'Mozilla/5.0', 'Referer': 'https://finance.sina.com.cn'})
+    j = json.loads(urllib.request.urlopen(req, timeout=15).read().decode('utf-8', 'ignore'))
+    rows = j['result']['data']
+    if not rows:
+        return False
+    last = rows[-1]
+    try:
+        data = json.load(open(GOLD_FILE, encoding='utf-8'))
+    except Exception:
+        data = {'xau': []}
+    hist = data.get('xau') or []
+    if hist and hist[-1].get('d') == last['date']:
+        return False
+    hist.append({'d': last['date'], 'c': float(last['close'])})
+    data['xau'] = hist[-300:]
+    with open(GOLD_FILE, 'w', encoding='utf-8') as fp:
+        json.dump(data, fp, ensure_ascii=False)
+    return True
+
+
 def get_us_valuation():
     """抓取美股指数 PE。各免费源对数据中心 IP 的封锁情况不一，按可用性逐个尝试。
     若配置了 Alpha Vantage 免费 key（仓库 Secret: ALPHA_KEY），最优先使用。"""
@@ -576,6 +604,12 @@ def main():
                 check_national_team_signals(state)
             except Exception as e:
                 print(f'[信号] 失败: {e}')
+            # 伦敦金日线累积（黄金页历史用）
+            try:
+                if record_gold():
+                    print('[黄金] 已记录伦敦金日线')
+            except Exception as e:
+                print(f'[黄金] 失败: {e}')
             # 收盘后记录两市成交额（turnover_history.json）
             try:
                 if record_turnover():

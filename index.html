@@ -325,7 +325,7 @@
 
     <!-- ============ 沪金（黄金ETF 跟踪） ============ -->
     <div id="tab-gold" hidden>
-      <div class="head"><span class="title">沪金<small id="gold-name"></small></span></div>
+      <div class="head"><span class="title">黄金<small id="gold-name"></small></span></div>
       <div class="pe-card">
         <div class="pe-value flat" id="gold-price">--</div>
         <div class="pe-label">黄金ETF 华安（518880）· 元/份</div>
@@ -368,7 +368,7 @@
     <button class="tab" data-tab="market"><span class="ico">💰</span><span>两融</span></button>
     <button class="tab" data-tab="index"><span class="ico">📊</span><span>估值</span></button>
     <button class="tab" data-tab="bond"><span class="ico">🏛️</span><span>债市</span></button>
-    <button class="tab" data-tab="gold"><span class="ico">🥇</span><span>沪金</span></button>
+    <button class="tab" data-tab="gold"><span class="ico">🥇</span><span>黄金</span></button>
     <button class="tab" data-tab="us"><span class="ico">🌏</span><span>全球</span></button>
   </div></nav>
 
@@ -1662,18 +1662,47 @@
         if (!isNaN(xau)) {
           const au9999 = xau * fx / OZ_PER_GRAM;
           [
-            { name: '伦敦金 XAU', sub: '美元/盎司', p: xau.toFixed(2), pct: xauPct },
-            { name: '黄金9999（约合）', sub: '元/克', p: au9999.toFixed(2), pct: xauPct },
+            { key: 'xau', name: '伦敦金 XAU', sub: '美元/盎司 · 点击查看历史', p: xau.toFixed(2), pct: xauPct },
+            { key: 'au9999', name: '黄金9999（约合）', sub: '元/克 · 点击查看历史', p: au9999.toFixed(2), pct: xauPct },
           ].forEach(r => {
             const row = document.createElement('div');
             row.className = 'b-row';
+            row.style.cursor = 'pointer';
             row.innerHTML = `<div><div class="s-name">${r.name}</div><div class="s-code">${r.sub}</div></div>
               <div class="s-price ${cls(r.pct)}">${r.p}</div>
               <div class="s-pct ${cls(r.pct)}">${sign(r.pct)}%</div><span></span>`;
+            row.addEventListener('click', () => {
+              if (r.key === 'xau') openGoldHistory();
+              else openHistory('sh518880', '黄金9999（以 518880 净值历史近似）', 3);
+            });
             box.appendChild(row);
           });
         }
       } catch (e) {}
+    }
+
+    // ================= 伦敦金历史（云端每日累积 gold_history.json） =================
+    async function openGoldHistory() {
+      $('hist-title').textContent = '伦敦金 XAU · 近 120 个交易日（美元/盎司）';
+      $('panel-history').classList.remove('hidden');
+      $('hist-tbody').innerHTML = '<tr><td colspan="3" style="text-align:center;color:var(--dim)">加载中…</td></tr>';
+      try {
+        const v = await fetchRepoJson('gold_history.json', 21600e3);
+        const hist = (v && v.xau) || [];
+        const tb = $('hist-tbody');
+        tb.innerHTML = '';
+        hist.slice().reverse().forEach((r, i, arr) => {
+          const prev = arr[i + 1];
+          const pct = prev ? (r.c / prev.c - 1) * 100 : null;
+          const tr = document.createElement('tr');
+          tr.innerHTML = `<td>${r.d}</td><td>${r.c.toFixed(2)}</td>` +
+            `<td class="${pct === null ? 'flat' : cls(pct)}">${pct === null ? '--' : sign(pct) + '%'}</td>`;
+          tb.appendChild(tr);
+        });
+        if (!hist.length) $('hist-tbody').innerHTML = '<tr><td colspan="3" style="text-align:center;color:var(--dim)">暂无数据</td></tr>';
+      } catch (e) {
+        $('hist-tbody').innerHTML = '<tr><td colspan="3" style="text-align:center;color:var(--dim)">加载失败，请稍后重试</td></tr>';
+      }
     }
 
     // ================= 全球市场（美股=腾讯 / 亚太=东财 / 原油=腾讯hf） =================
